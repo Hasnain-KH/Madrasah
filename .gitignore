@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build and test output
+dist/
+**/dist/
+build/
+**/build/
+coverage/
+**/coverage/
+
+# Real environment files must never be committed.
+# Placeholder templates remain tracked.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Logs and local tooling
+*.log
+npm-debug.log*
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Private data, dumps, certificates and temporary artifacts
+*.tmp
+*.temp
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.sql
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+*.crt
+*.tsbuildinfo
+uploads/
+backups/
+private/

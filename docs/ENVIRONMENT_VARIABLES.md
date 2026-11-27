@@ -1,0 +1,98 @@
+# Environment Variables
+
+## Server (`server/.env`)
+
+Create from `server/.env.example`:
+```bash
+# PowerShell
+Copy-Item server\.env.example server\.env
+# macOS/Linux
+# cp server/.env.example server/.env
+```
+
+### Variables (actual implementation)
+
+| Variable | Default (from code/env example) | Required | Description |
+| --- | --- | --- | --- |
+| `NODE_ENV` | `development` | No | Runtime mode (`development`, `test`, `production`). Affects behavior such as CORS strictness in production, error response details in non-production, rate limiter activation (disabled in tests), and audit log console output. |
+| `PORT` | `5000` | No | HTTP port for the API server. |
+| `HOST` | `0.0.0.0` | No | Bind host for the API server. |
+| `MONGO_URI` | Local fallback in `server/src/config/env.js`; placeholder in `server/.env.example` | Yes (for real DB usage) | MongoDB connection string used by `npm start`, `npm run dev:server`, and `npm run seed`. Replace the placeholder with a real Atlas URI; production fails fast if missing/placeholder. Tests use `MONGOMS_URI` instead. |
+| `JWT_SECRET` | Development-only fallback in `server/src/config/env.js`; placeholder in `server/.env.example` | Yes (set a strong secret) | Secret used to sign/verify JWTs. Use a non-placeholder value of at least 32 chars; production fails fast on weak/placeholder values. |
+| `JWT_EXPIRES` | `7d` | No | JWT expiration passed to `jsonwebtoken.sign`. |
+| `SEED_ADMIN_EMAIL` | `admin@madrasa.local` | No | Seeded admin account email. |
+| `SEED_ADMIN_PASSWORD` | **None** — must be set explicitly | **Yes (for seeding)** | Seeded admin password. Must be strong: 12+ characters with lowercase, uppercase, digit and symbol. Placeholders/weak values are rejected; the value is never logged. |
+| `SEED_ADMIN_NAME` | `System Administrator` | No | Seeded admin display name. |
+| `SEED_DEMO_DATA` | `true` outside production, `false` in production | No | Whether `npm run seed` also creates demo teacher/examiner/parent accounts, classes, students and guardian links. Production requires explicit opt-in. |
+| `SEED_DEMO_PASSWORD` | None | Only when demo data is enabled in production | Strong password applied to seeded demo users in production (same 12+ character rule). Development demo passwords come from `server/src/scripts/seed.js`. |
+| `CORS_ORIGINS` | `http://localhost:5173` (code fallback) / local dev origins in the example | Recommended | Comma-separated allowed browser origins. In production, requests from origins not in this list are rejected and `*` is rejected at startup (wildcard CORS is development-only). Non-production middleware is permissive. |
+| `RATE_LIMIT_WINDOW_MS` | `900000` (15 min) | No | Rate-limit window in milliseconds for API and auth limiters. |
+| `RATE_LIMIT_MAX` | `300` | No | Max requests per window for general `/api` limiter. |
+| `AUTH_RATE_LIMIT_MAX` | `20` | No | Max failed/success-tracked auth attempts per window for login limiter (`skipSuccessfulRequests: true`). |
+
+### Notes
+- `server/src/config/env.js` loads `server/.env` via `dotenv`, anchored to that file so it works regardless of the current working directory. Values already set in the shell/CI are not overwritten by the file. It parses integers/comma-separated origins.
+- In production the server fails fast on: missing/placeholder `MONGO_URI`, weak/placeholder `JWT_SECRET` (< 32 chars), or `CORS_ORIGINS=*`; `*` is allowed only for development.
+- JWT payload contains `{ sub, role, pwd, ver }`; user must be active to pass `protect` middleware. `pwd` (password-change timestamp) and `ver` (`tokenVersion`) are checked on every request; password changes, Admin resets and logout increment the version so older tokens are rejected. While `mustChangePassword` is true, only `/auth/me`, `/auth/change-password` and `/auth/logout` are allowed.
+- Rate limiting is applied to `/api` only when `NODE_ENV !== 'test'`.
+- Automated tests set `NODE_ENV=test` and use `MONGOMS_URI` via `server/tests/globalSetup.js`, not `MONGO_URI`; Jest config is in `server/package.json`.
+- There are no `SMTP_URL` or `SMS_PROVIDER_URL` variables in `server/.env.example` or the codebase. Notifications are in-app only; external email/SMS delivery is a manual future integration.
+
+## Client (`client` / Vite)
+
+Vite exposes variables prefixed with `VITE_` to client code.
+
+| Variable | Default | Required | Description |
+| --- | --- | --- | --- |
+| `VITE_API_URL` | `/api` (Axios client fallback) and `http://localhost:5000` (dev proxy target fallback) | No for local dev with proxy | Base URL for API requests. In dev, leaving unset works with Vite proxy (`/api` -> backend). For deployed/static hosting, set to full API origin+path (e.g. `https://api.example.com/api`). |
+
+### Where used
+- `client/src/api/client.js`: `axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api' })`
+- `client/vite.config.js`: dev server proxy target `process.env.VITE_API_URL || 'http://localhost:5000'` (note: Vite config reads Node env at config time; runtime client requests use `import.meta.env.VITE_API_URL`)
+
+## Security Recommendations
+- Use a unique, high-entropy `JWT_SECRET` per environment.
+- Restrict `CORS_ORIGINS` to trusted frontend origins in production.
+- Never commit real `.env` secrets.
+- Rotate seed/default passwords and disable/remove demo accounts outside local/testing environments. There is no default Admin password; `SEED_ADMIN_PASSWORD` is mandatory for seeding.
+- Only an Admin provisions accounts; there is no public signup, invitation-token registration, or email/SMS recovery. Deliver temporary passwords out-of-band.
+- Notifications are in-app only; email/SMS delivery via the SMTP/SMS placeholders is a manual future integration and is not implemented.
+
+## Advanced Module Variables (server)
+
+These are read by `server/src/config/env.js`. **They are not currently listed in `server/.env.example`**; add them explicitly to `server/.env` or inject them in the platform. No provider credentials or example secrets are included in this repository. None of these integrations is activated by default.
+
+| Variable | Default (code) | Required | Description |
+| --- | --- | --- | --- |
+| `JITSI_DOMAIN` | empty | For live Jitsi | Hostname of a self-hosted Jitsi deployment, without scheme/path (the code strips these). Not exposed unless configured. |
+| `JITSI_APP_ID` | empty | For live Jitsi | Jitsi JWT app id, used as `iss`/`aud` in the short-lived HS256 token. |
+| `JITSI_API_SECRET` | empty | For live Jitsi | Jitsi JWT API secret. Used only on the server to sign tokens; never returned by the API or written to logs. |
+| `BACKUP_PROVIDER` | `none` | For backups | Only `webhook` is recognized. Any other value leaves backups unconfigured. |
+| `BACKUP_WEBHOOK_URL` | empty | For backups | HTTPS endpoint that performs the actual backup/verify/restore operation. |
+| `BACKUP_WEBHOOK_TOKEN` | empty | For backups | Bearer token sent to that endpoint. Never returned by `/api/backups/config`. |
+| `ALLOW_RESTORE` | `false` | For restore only | Opt-in flag (`true`, `1`, `yes`, `on`); restore remains disabled unless explicitly enabled **and** the backup is verified. |
+| `MADRASA_NAME` | `Madrasa Manager` | No | Branding name printed on ID cards and certificates. |
+| `MADRASA_LOGO_URL` | empty | No | Optional logo URL for card/certificate data; no file upload is implemented. |
+| `MADRASA_ADDRESS` | empty | No | Optional address shown in branding data. |
+
+### Jitsi provider setup requirements
+
+- All three `JITSI_*` values must be set. Until then `/api/online-sessions/provider` reports `configured: false` and joining a session returns **503** with a configuration-required note; scheduling sessions still works.
+- The Jitsi deployment must accept HS256 JWTs signed with the same app id and secret. Room names are random (`mms-<hex>`) and stored server-side; no predictable public URL is published.
+- Tokens are short-lived (bounded by session end + 15 minutes and at most 2 hours) and disable recording, livestreaming, transcription, breakout rooms and file upload.
+- Do not claim live video is available until this external deployment exists and has been verified in the target environment.
+
+### Backup provider setup and webhook contract
+
+- Set `BACKUP_PROVIDER=webhook`, `BACKUP_WEBHOOK_URL` and `BACKUP_WEBHOOK_TOKEN`. The API itself performs **no** database dump, cloud storage or scheduling; the webhook service must implement those operations.
+- The API POSTs JSON with `Authorization: Bearer <BACKUP_WEBHOOK_TOKEN>` and `Content-Type: application/json`, with a 15-second timeout:
+  - `{ "action": "backup", "backupId": "<id>", "reason": "<optional>" }`
+  - `{ "action": "verify", "backupId": "<id>" }`
+  - `{ "action": "restore", "backupId": "<id>", "checksum": "<if present>", "reason": "<sanitized>" }`
+- Expected response: `{ "ok": true }`, optionally `{ "checksum": "<string>", "sizeBytes": <number> }`. Any non-ok/non-2xx/malformed/timed-out response is recorded as a failure (502). Error text is sanitized and no URL, path or response body is stored.
+- Without configuration, `POST /api/backups` records `status: 'failed'` and returns 502 — it never claims success. Verify requires a succeeded backup; restore requires a verified backup, `ALLOW_RESTORE=true` and body `{ confirmation: 'RESTORE', reason: ... }`. There is no download endpoint.
+- `GET /api/backups/config` returns only `{ provider, configured, restoreEnabled, reason }` — no token or URL.
+
+### Notes on production validation
+
+`env.js` fails fast only on `MONGO_URI`, `JWT_SECRET` and wildcard `CORS_ORIGINS`. Advanced providers are optional and degrade explicitly (503 for Jitsi join, 502 for unconfigured backups). Rate limits for sensitive actions are derived from `RATE_LIMIT_MAX`: `max(5, floor(RATE_LIMIT_MAX / 10))` per `RATE_LIMIT_WINDOW_MS`. See [Advanced Modules](ADVANCED_MODULES.md) and [Deployment](DEPLOYMENT.md).
