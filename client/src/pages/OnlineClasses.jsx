@@ -7,7 +7,7 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
-  Alert, Badge, Card, ConfirmDialog, DataTable, ErrorState, Field, InlineNote,
+  Alert, Badge, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, InlineNote,
   Modal, ModalFooter, PageHeader, Pagination, PromptDialog, SectionHeader, Spinner,
   Tabs, TextRow, Toolbar,
 } from '../components/Ui.jsx';
@@ -19,17 +19,8 @@ const emptySession = {
 };
 const emptyShare = { message: '', title: '', description: '', url: '' };
 const asList = (result) => (Array.isArray(result) ? result : result?.data || []);
-const statusBadge = (status) => ({
-  live: 'active',
-  cancelled: 'cancel',
-  completed: 'completed',
-  scheduled: 'scheduled',
-}[status] || status || 'inactive');
-const attendanceBadge = (status) => ({
-  joined: 'present',
-  left: 'leaveClass',
-  absent: 'absent',
-}[status] || status || 'inactive');
+const statusBadge = (status) => status || 'inactive';
+const attendanceBadge = (status) => status || 'inactive';
 const toLocalInput = (value) => {
   if (!value) return '';
   const date = new Date(value);
@@ -38,7 +29,7 @@ const toLocalInput = (value) => {
 };
 
 export default function OnlineClasses() {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const { t, language } = useI18n();
   const canManage = role === 'admin' || role === 'teacher';
   const canJoin = role === 'teacher' || role === 'parent';
@@ -96,12 +87,17 @@ export default function OnlineClasses() {
       dateStyle: 'medium', timeStyle: 'short',
     }).format(date);
   };
-  const statusLabel = (status, translator) => ({
-    scheduled: translator('scheduled'),
-    live: translator('active'),
-    completed: translator('completed'),
-    cancelled: translator('cancel'),
-  }[status] || translator('status'));
+  const statusLabel = (status) => ({
+    scheduled: t('scheduled'),
+    live: t('live'),
+    completed: t('completed'),
+    cancelled: t('cancelled'),
+  }[status] || status || '—');
+  const attendanceLabel = (status) => ({
+    joined: t('onlineJoined'),
+    left: t('onlineLeft'),
+    absent: t('absent'),
+  }[status] || status || '—');
   const nameOf = (id) => {
     const teacher = teachers.find((item) => String(item._id) === String(id));
     return teacher?.name || '—';
@@ -110,6 +106,9 @@ export default function OnlineClasses() {
     ? `${student.firstName || ''} ${student.lastName || ''}`.trim() || student.admissionNumber
     : '—';
   const canJoinSession = (row) => Boolean(provider?.configured && row?.provider !== 'unconfigured');
+  const ownTeacher = role === 'teacher'
+    ? teachers.find((item) => String(item.user) === String(user?._id))
+    : null;
 
   const load = () => {
     setLoading(true);
@@ -187,7 +186,7 @@ export default function OnlineClasses() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...emptySession, teacher: role === 'teacher' ? (teachers[0]?._id || '') : '' });
+    setForm({ ...emptySession, teacher: ownTeacher?._id || '' });
     setFormOpen(true);
   };
 
@@ -218,6 +217,23 @@ export default function OnlineClasses() {
   const classStudents = form.class
     ? students.filter((student) => String(student.currentClass?._id || student.currentClass || '') === String(form.class))
     : [];
+  const selectedClass = form.class ? classes.find((item) => String(item._id) === String(form.class)) : null;
+  const assignedTeacherIds = (selectedClass?.teachers || []).map((item) => String(item?._id || item));
+  const classTeachers = form.class ? teachers.filter((item) => assignedTeacherIds.includes(String(item._id))) : [];
+  const teacherOptions = role === 'teacher'
+    ? teachers.filter((item) => String(item._id) === String(ownTeacher?._id)
+      && (!form.class || assignedTeacherIds.includes(String(item._id))))
+    : form.class ? classTeachers : teachers;
+  const teacherAssignmentMissing = Boolean(form.class) && teacherOptions.length === 0;
+
+  const changeFormClass = (classId) => {
+    const nextClass = classes.find((item) => String(item._id) === String(classId));
+    const assigned = (nextClass?.teachers || []).map((item) => String(item?._id || item));
+    const teacher = role === 'teacher'
+      ? (assigned.includes(String(ownTeacher?._id)) ? String(ownTeacher._id) : '')
+      : (assigned.includes(String(form.teacher)) ? form.teacher : '');
+    setForm({ ...form, class: classId, teacher, participants: [] });
+  };
 
   const saveSession = async (event) => {
     event.preventDefault();
@@ -250,7 +266,7 @@ export default function OnlineClasses() {
   const requestJoin = async (row) => {
     if (joiningId) return;
     if (!canJoinSession(row)) {
-      setJoinError(t('configurationRequired'));
+      setJoinError({ title: t('configurationRequired'), message: t('configurationRequired') });
       return;
     }
     if (role === 'parent' && !joinStudent) {
@@ -262,16 +278,16 @@ export default function OnlineClasses() {
     try {
       const data = await api.post(`/online-sessions/${row._id}/join`, role === 'parent' ? { student: joinStudent } : {});
       if (!data?.joinUrl) {
-        setJoinError(t('configurationRequired'));
+        setJoinError({ title: t('configurationRequired'), message: t('configurationRequired') });
         return;
       }
       setJoinInfo(data);
       await load();
     } catch (err) {
       if (err?.response?.status === 503) {
-        setJoinError(`${t('configurationRequired')}: ${messageOf(err, t('genericError'))}`);
+        setJoinError({ title: t('configurationRequired'), message: messageOf(err, t('genericError')) });
       } else if (err?.response?.status === 409) {
-        setJoinError(messageOf(err, t('genericError')));
+        setJoinError({ title: t('joinUnavailable'), message: messageOf(err, t('genericError')) });
       } else {
         notify.error(t('actionFailed'), messageOf(err, t('genericError')));
       }
@@ -421,7 +437,7 @@ export default function OnlineClasses() {
       });
       notify.success(t('saved'), t('onlineAttendance'));
       const data = await api.get(`/online-sessions/${attendance.sessionId}/attendance`);
-      setAttendance(data);
+      setAttendance({ ...data, title: attendance.title });
     } catch (err) {
       notify.error(t('actionFailed'), messageOf(err, t('genericError')));
     } finally {
@@ -453,10 +469,7 @@ export default function OnlineClasses() {
     {
       key: 'status', header: t('status'),
       render: (row) => (
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge value={statusBadge(row.status)} />
-          <span className="text-xs text-ink-500">{statusLabel(row.status, t)}</span>
-        </div>
+        <Badge value={statusBadge(row.status)} label={statusLabel(row.status)} />
       ),
     },
     {
@@ -492,7 +505,7 @@ export default function OnlineClasses() {
     { key: 'title', header: t('title') },
     { key: 'class', header: t('classes'), render: (row) => row.className || '—' },
     { key: 'teacher', header: t('teacher') },
-    { key: 'status', header: t('status'), render: (row) => <Badge value={statusBadge(row.status)} /> },
+    { key: 'status', header: t('status'), render: (row) => <Badge value={statusBadge(row.status)} label={statusLabel(row.status)} /> },
     { key: 'participants', header: t('students'), render: (row) => row.participants ?? '—' },
     { key: 'joined', header: t('present'), render: (row) => row.joined ?? 0 },
     { key: 'announcements', header: t('announcements'), render: (row) => row.announcements ?? 0 },
@@ -525,7 +538,7 @@ export default function OnlineClasses() {
       {providerError ? (
         <Alert variant="warning" title={t('configurationRequired')}>{messageOf(providerError, t('genericError'))}</Alert>
       ) : provider && !provider.configured ? (
-        <Alert variant="warning" title={t('configurationRequired')}>{provider.note || t('onlineHint')}</Alert>
+        <Alert variant="warning" title={t('configurationRequired')}>{t('jitsiSetupRequired')}</Alert>
       ) : (
         <InlineNote icon={CalendarClock}>{t('onlineHint')}</InlineNote>
       )}
@@ -551,7 +564,7 @@ export default function OnlineClasses() {
             >
               <option value="">{t('allStatuses')}</option>
               {['scheduled', 'live', 'completed', 'cancelled'].map((status) => (
-                <option key={status} value={status}>{statusLabel(status, t)}</option>
+                <option key={status} value={status}>{statusLabel(status)}</option>
               ))}
             </select>
             {canManage && (
@@ -643,10 +656,10 @@ export default function OnlineClasses() {
           <div className="space-y-5">
             <div className="grid gap-x-6 sm:grid-cols-2">
               <TextRow label={t('title')} value={detail.title} />
-              <TextRow label={t('status')} value={<Badge value={statusBadge(detail.status)} />} />
+              <TextRow label={t('status')} value={<Badge value={statusBadge(detail.status)} label={statusLabel(detail.status)} />} />
               <TextRow label={t('date')} value={formatDateTime(detail.startsAt)} />
               <TextRow label={t('endTime')} value={formatDateTime(detail.endsAt)} />
-              <TextRow label={t('classes')} value={classes.find((item) => String(item._id) === String(detail.class))?.name || '—'} />
+              <TextRow label={t('classes')} value={detail.class?.name || classes.find((item) => String(item._id) === String(detail.class))?.name || '—'} />
               <TextRow label={t('teacher')} value={nameOf(detail.teacher?._id || detail.teacher)} />
               <TextRow label={t('provider')} value={detail.provider || '—'} />
               <TextRow label={t('notes')} value={detail.description || '—'} />
@@ -701,7 +714,7 @@ export default function OnlineClasses() {
               )}
             </div>
 
-            {joinError && <Alert variant="warning" title={t('configurationRequired')}>{joinError}</Alert>}
+            {joinError && <Alert variant="warning" title={joinError.title || t('configurationRequired')}>{joinError.message}</Alert>}
 
             {canManage && ['scheduled', 'live'].includes(detail.status) && (
               <div className="grid gap-5 border-t border-line pt-4 lg:grid-cols-2">
@@ -764,7 +777,7 @@ export default function OnlineClasses() {
                     <div key={item._id} className="rounded-xl border border-line bg-surface-muted px-3 py-2 text-sm text-ink-700">
                       <p className="break-words font-semibold">{item.title}</p>
                       <p className="break-words text-xs text-ink-500">{item.description || '—'}</p>
-                      {item.url && <a className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-brand-700" href={item.url} target="_blank" rel="noreferrer">{t('joinUrl')} <ExternalLink className="h-3 w-3" /></a>}
+                      {item.url && <a className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-brand-700" href={item.url} target="_blank" rel="noreferrer">{t('resourceUrl')} <ExternalLink className="h-3 w-3" /></a>}
                     </div>
                   )) : <p className="text-sm text-ink-500">{t('noData')}</p>}
                 </div>
@@ -813,16 +826,26 @@ export default function OnlineClasses() {
               className="input"
               required
               value={form.class}
-              onChange={(event) => setForm({ ...form, class: event.target.value, participants: [] })}
+              onChange={(event) => changeFormClass(event.target.value)}
             >
               <option value="">{t('selectClass')}</option>
               {classes.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
             </select>
           </Field>
-          <Field label={t('teacher')} required>
-            <select className="input" required value={form.teacher} onChange={(event) => setForm({ ...form, teacher: event.target.value })}>
+          <Field
+            label={t('teacher')}
+            required
+            hint={role === 'teacher' ? t('teacherAutoAssigned') : teacherAssignmentMissing ? t('teacherAssignmentRequired') : undefined}
+          >
+            <select
+              className="input"
+              required
+              disabled={teacherAssignmentMissing}
+              value={form.teacher}
+              onChange={(event) => setForm({ ...form, teacher: event.target.value })}
+            >
               <option value="">{t('teacher')}</option>
-              {teachers.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+              {teacherOptions.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
             </select>
           </Field>
           <Field label={t('startTime')} required>
@@ -917,11 +940,11 @@ export default function OnlineClasses() {
           <div className="space-y-4">
             <InlineNote icon={ClipboardList}>{t('separateAttendanceNote')}</InlineNote>
             <div className="grid gap-3 sm:grid-cols-2">
-              <TextRow label={t('present')} value={attendance.summary?.joined ?? 0} />
+              <TextRow label={t('onlineJoined')} value={attendance.summary?.joined ?? 0} />
               <TextRow label={t('absent')} value={attendance.summary?.absent ?? 0} />
             </div>
             <div className="divide-y divide-line rounded-2xl border border-line">
-              {(attendance.rows || []).map((row) => {
+              {(attendance.rows || []).length ? (attendance.rows || []).map((row) => {
                 const id = String(row.student?._id || row.student);
                 const draft = attendanceDraft[id] || {};
                 return (
@@ -930,7 +953,7 @@ export default function OnlineClasses() {
                       <p className="break-words font-semibold text-ink-800">{studentName(row.student)}</p>
                       <p className="text-xs text-ink-500">{row.student?.admissionNumber || '—'}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <Badge value={attendanceBadge(row.status)} />
+                        <Badge value={attendanceBadge(row.status)} label={attendanceLabel(row.status)} />
                         <select
                           className="input w-full min-w-[140px] max-w-[190px]"
                           aria-label={t('status')}
@@ -961,7 +984,11 @@ export default function OnlineClasses() {
                     </button>
                   </div>
                 );
-              })}
+              }) : (
+                <div className="p-3">
+                  <EmptyState icon={ClipboardList} title={t('onlineAttendance')} hint={t('noDataHint')} />
+                </div>
+              )}
             </div>
           </div>
         )}

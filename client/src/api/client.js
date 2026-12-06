@@ -33,6 +33,9 @@ api.interceptors.response.use(
 );
 
 export const get = (url, params) => api.get(url, { params }).then((response) => response.data.data);
+export const getAbortable = (url, params, signal) => api
+  .get(url, { params, signal })
+  .then((response) => response.data.data);
 export const post = (url, body) => api.post(url, body).then((response) => response.data.data);
 export const patch = (url, body) => api.patch(url, body).then((response) => response.data.data);
 export const del = (url) => api.delete(url).then((response) => response.data.data);

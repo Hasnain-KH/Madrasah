@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BellRing, CalendarX2, ClipboardList, Download, Send, Settings2 } from 'lucide-react';
 import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -11,6 +11,7 @@ import {
 import notify, { messageOf } from '../utils/feedback.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
+const asList = (result) => (Array.isArray(result) ? result : result?.data || []);
 const emptyPolicy = {
   absenceThreshold: 3,
   windowDays: 30,
@@ -26,18 +27,21 @@ export default function AbsenceFollowUp() {
   const isAdmin = role === 'admin';
 
   const [tab, setTab] = useState('absent');
-  const [absentFilters, setAbsentFilters] = useState({ date: today(), page: 1, limit: 20 });
-  const [repeatedFilters, setRepeatedFilters] = useState({ date: today(), page: 1, limit: 20 });
+  const [absentFilters, setAbsentFilters] = useState({ date: today(), classId: '', page: 1, limit: 20 });
+  const [repeatedFilters, setRepeatedFilters] = useState({ date: today(), classId: '', page: 1, limit: 20 });
   const [absent, setAbsent] = useState({ data: [], meta: null });
   const [repeated, setRepeated] = useState({ data: [], meta: null });
   const [summary, setSummary] = useState(null);
   const [policy, setPolicy] = useState(null);
+  const [classes, setClasses] = useState([]);
   const [absentError, setAbsentError] = useState(null);
   const [repeatedError, setRepeatedError] = useState(null);
   const [summaryError, setSummaryError] = useState(null);
   const [policyError, setPolicyError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [repeatedLoading, setRepeatedLoading] = useState(true);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const summaryController = useRef(null);
 
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyConfirm, setPolicyConfirm] = useState(false);
@@ -72,10 +76,19 @@ export default function AbsenceFollowUp() {
       .finally(() => setRepeatedLoading(false));
   };
   const loadSummary = () => {
+    summaryController.current?.abort();
+    const controller = new AbortController();
+    summaryController.current = controller;
+    setSummaryLoading(true);
     setSummaryError(null);
-    return api.get('/attendance-insights/summary', { date: absentFilters.date })
-      .then(setSummary)
-      .catch(setSummaryError);
+    const params = { date: absentFilters.date };
+    if (absentFilters.classId) params.classId = absentFilters.classId;
+    return api.getAbortable('/attendance-insights/summary', params, controller.signal)
+      .then((data) => { if (!controller.signal.aborted) setSummary(data); return data; })
+      .catch((err) => {
+        if (!controller.signal.aborted && err?.code !== 'ERR_CANCELED') setSummaryError(err);
+      })
+      .finally(() => { if (!controller.signal.aborted) setSummaryLoading(false); });
   };
   const loadPolicy = () => {
     if (!isAdmin) return Promise.resolve();
@@ -84,14 +97,25 @@ export default function AbsenceFollowUp() {
       .catch(setPolicyError);
   };
 
-  useEffect(() => { loadAbsent(); }, [absentFilters.date, absentFilters.page]);
-  useEffect(() => { loadRepeated(); }, [repeatedFilters.date, repeatedFilters.page]);
-  useEffect(() => { loadSummary(); }, [absentFilters.date]);
+  useEffect(() => { loadAbsent(); }, [absentFilters.date, absentFilters.classId, absentFilters.page]);
+  useEffect(() => { loadRepeated(); }, [repeatedFilters.date, repeatedFilters.classId, repeatedFilters.page]);
+  useEffect(() => {
+    loadSummary();
+    return () => summaryController.current?.abort();
+  }, [absentFilters.date, absentFilters.classId]);
   useEffect(() => { loadPolicy(); }, [isAdmin]);
+  useEffect(() => {
+    if (!canManage) return;
+    api.get('/classes?limit=200').then(asList).then(setClasses).catch(() => setClasses([]));
+  }, [canManage]);
 
   const changeDate = (date) => {
     setAbsentFilters({ ...absentFilters, date, page: 1 });
     setRepeatedFilters({ ...repeatedFilters, date, page: 1 });
+  };
+  const changeClass = (classId) => {
+    setAbsentFilters({ ...absentFilters, classId, page: 1 });
+    setRepeatedFilters({ ...repeatedFilters, classId, page: 1 });
   };
 
   const openPolicy = () => {
@@ -145,8 +169,10 @@ export default function AbsenceFollowUp() {
     if (notifyBusy) return;
     setNotifyBusy(true);
     try {
-      const data = await api.post('/attendance-insights/notify', { date: absentFilters.date });
-      notify.success(t('saved'), `${t('records')}: ${data?.notified ?? 0}`);
+      const payload = { date: absentFilters.date };
+      if (absentFilters.classId) payload.classId = absentFilters.classId;
+      const data = await api.post('/attendance-insights/notify', payload);
+      notify.success(t('saved'), `${t('absentRecordsReviewed')}: ${data?.notified ?? 0}`);
       setNotifyOpen(false);
       await loadSummary();
     } catch (err) {
@@ -157,8 +183,11 @@ export default function AbsenceFollowUp() {
   };
 
   const exportFile = async (url, extension) => {
+    if (tab !== 'absent') return;
     try {
-      await api.download(url, { date: absentFilters.date }, `absentees-${absentFilters.date}.${extension}`);
+      const params = { date: absentFilters.date };
+      if (absentFilters.classId) params.classId = absentFilters.classId;
+      await api.download(url, params, `absentees-${absentFilters.date}.${extension}`);
     } catch (err) {
       notify.error(t('exportFailed'), messageOf(err, t('actionFailed')));
     }
@@ -179,7 +208,12 @@ export default function AbsenceFollowUp() {
     { key: 'repeated', header: t('repeatedAbsences'), render: (row) => row.repeatedAbsences ?? 0 },
     {
       key: 'status', header: t('status'),
-      render: (row) => <Badge value={row.needsFollowUp ? 'needsFollowUp' : 'inactive'} />,
+      render: (row) => (
+        <Badge
+          value={row.needsFollowUp ? 'needsFollowUp' : 'inactive'}
+          label={row.needsFollowUp ? t('needsFollowUp') : t('no')}
+        />
+      ),
     },
     { key: 'remarks', header: t('remarks'), render: (row) => row.remarks || '—' },
   ];
@@ -216,12 +250,26 @@ export default function AbsenceFollowUp() {
     <div>
       <PageHeader title={t('absenceFollowUp')} eyebrow={t('advanced')} subtitle={t('absenceHint')} icon={CalendarX2}>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" onClick={() => exportFile('/attendance-insights/export/pdf', 'pdf')}>
-            <Download className="h-4 w-4" /> {t('exportPdf')}
-          </button>
-          <button type="button" className="btn-secondary" onClick={() => exportFile('/attendance-insights/export/excel', 'xlsx')}>
-            <Download className="h-4 w-4" /> {t('exportExcel')}
-          </button>
+          <span className="inline-flex" title={tab !== 'absent' ? t('exportAbsentTabOnly') : undefined}>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={tab !== 'absent'}
+              onClick={() => exportFile('/attendance-insights/export/pdf', 'pdf')}
+            >
+              <Download className="h-4 w-4" /> {t('exportPdf')}
+            </button>
+          </span>
+          <span className="inline-flex" title={tab !== 'absent' ? t('exportAbsentTabOnly') : undefined}>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={tab !== 'absent'}
+              onClick={() => exportFile('/attendance-insights/export/excel', 'xlsx')}
+            >
+              <Download className="h-4 w-4" /> {t('exportExcel')}
+            </button>
+          </span>
           <ConfirmDialog
             open={notifyOpen}
             onClose={() => { if (!notifyBusy) setNotifyOpen(false); }}
@@ -237,16 +285,34 @@ export default function AbsenceFollowUp() {
         </div>
       </PageHeader>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard icon={CalendarX2} label={t('absentToday')} value={summary?.overall?.absent ?? 0} tone="rose" />
-        <StatCard icon={ClipboardList} label={t('attendance')} value={`${summary?.overall?.percentage ?? '—'}`} />
-        <StatCard icon={BellRing} label={t('needsFollowUp')} value={missingSubmissions} tone="amber" />
-        <StatCard icon={Settings2} label={t('absenceThreshold')} value={summary?.threshold ?? '—'} tone="violet" />
-        <StatCard icon={CalendarX2} label={t('windowDays')} value={summary?.period?.windowDays ?? '—'} tone="sky" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 min-[1280px]:grid-cols-3 min-[1440px]:grid-cols-4 min-[1536px]:grid-cols-6">
+        <StatCard icon={CalendarX2} label={t('absentToday')} value={summary?.overall?.absent ?? 0} tone="rose" loading={summaryLoading} />
+        <StatCard
+          icon={ClipboardList}
+          label={t('attendanceRate')}
+          value={summary ? `${summary.overall?.percentage ?? 0}%` : '—'}
+          loading={summaryLoading}
+        />
+        <StatCard
+          icon={BellRing}
+          label={t('needsFollowUp')}
+          value={summary?.followUp?.students ?? 0}
+          tone="amber"
+          loading={summaryLoading}
+        />
+        <StatCard
+          icon={ClipboardList}
+          label={t('missingSubmissions')}
+          value={missingSubmissions}
+          tone="warning"
+          loading={summaryLoading}
+        />
+        <StatCard icon={Settings2} label={t('absenceThreshold')} value={summary?.threshold ?? '—'} tone="violet" loading={summaryLoading} />
+        <StatCard icon={CalendarX2} label={t('windowDays')} value={summary?.period?.windowDays ?? '—'} tone="sky" loading={summaryLoading} />
       </div>
 
       {summaryError && (
-        <div className="mt-4"><Alert variant="warning" title={t('overview')}>{messageOf(summaryError, t('genericError'))}</Alert></div>
+        <div className="mt-4"><ErrorState message={messageOf(summaryError, t('genericError'))} onRetry={loadSummary} /></div>
       )}
       <div className="mt-4"><InlineNote icon={ClipboardList}>{t('separateAttendanceNote')}</InlineNote></div>
 
@@ -263,14 +329,14 @@ export default function AbsenceFollowUp() {
             )}
           />
           {policyError ? (
-            <Alert variant="warning" title={t('configurationRequired')}>{messageOf(policyError, t('genericError'))}</Alert>
+            <ErrorState message={messageOf(policyError, t('genericError'))} onRetry={loadPolicy} />
           ) : (
             <div className="grid gap-x-6 sm:grid-cols-2">
               <TextRow label={t('absenceThreshold')} value={policy?.absenceThreshold ?? '—'} />
               <TextRow label={t('windowDays')} value={policy?.windowDays ?? '—'} />
-              <TextRow label={t('notifyParents')} value={<Badge value={policy?.notifyParents ? 'active' : 'inactive'} />} />
-              <TextRow label={t('notifyAdmins')} value={<Badge value={policy?.notifyAdmins ? 'active' : 'inactive'} />} />
-              <TextRow label={t('attendanceRecords')} value={<Badge value={policy?.trackSubmission ? 'active' : 'inactive'} />} />
+              <TextRow label={t('notifyParents')} value={<Badge value={policy?.notifyParents ? 'active' : 'inactive'} label={policy?.notifyParents ? t('yes') : t('no')} />} />
+              <TextRow label={t('notifyAdmins')} value={<Badge value={policy?.notifyAdmins ? 'active' : 'inactive'} label={policy?.notifyAdmins ? t('yes') : t('no')} />} />
+              <TextRow label={t('trackSubmission')} value={<Badge value={policy?.trackSubmission ? 'active' : 'inactive'} label={policy?.trackSubmission ? t('yes') : t('no')} />} />
             </div>
           )}
         </Card>
@@ -292,6 +358,15 @@ export default function AbsenceFollowUp() {
             value={absentFilters.date}
             onChange={(event) => changeDate(event.target.value)}
           />
+          <select
+            className="select w-full min-w-[160px] max-w-[220px]"
+            aria-label={t('classes')}
+            value={absentFilters.classId}
+            onChange={(event) => changeClass(event.target.value)}
+          >
+            <option value="">{t('allClasses')}</option>
+            {classes.map((item) => <option key={item._id} value={item._id}>{item.name}</option>)}
+          </select>
           <Badge value={`${(tab === 'absent' ? absent : repeated).meta?.total ?? 0} ${t('records')}`} />
         </Toolbar>
 
@@ -371,7 +446,7 @@ export default function AbsenceFollowUp() {
               checked={Boolean(policyForm.trackSubmission)}
               onChange={(event) => setPolicyForm({ ...policyForm, trackSubmission: event.target.checked })}
             />
-            <span>{t('attendanceRecords')}</span>
+            <span>{t('trackSubmission')}</span>
           </label>
           <ModalFooter className="sm:col-span-2">
             <button type="button" className="btn-secondary" onClick={() => setPolicyOpen(false)} disabled={policyBusy}>{t('cancel')}</button>

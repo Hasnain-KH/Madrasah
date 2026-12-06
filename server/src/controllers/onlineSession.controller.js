@@ -20,6 +20,16 @@ import { pdfHeading, pdfTable, streamPdf } from '../services/document.service.js
 
 const isId = (value) => /^[0-9a-fA-F]{24}$/.test(String(value || ''));
 
+function queryDate(value, endOfDay = false) {
+  if (!value) return null;
+  const raw = String(value);
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`
+    : raw;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 async function classRoster(classId) {
   return (
     await Student.find({ currentClass: classId, isActive: true })
@@ -67,10 +77,12 @@ async function sessionListFilter(req) {
   const filter = {};
   if (req.query.status) filter.status = String(req.query.status).slice(0, 20);
   if (req.query.classId && isId(req.query.classId)) filter.class = req.query.classId;
-  if (req.query.from || req.query.to) {
+  const from = queryDate(req.query.from);
+  const to = queryDate(req.query.to, true);
+  if (from || to) {
     filter.startsAt = {};
-    if (req.query.from) filter.startsAt.$gte = new Date(req.query.from);
-    if (req.query.to) filter.startsAt.$lte = new Date(req.query.to);
+    if (from) filter.startsAt.$gte = from;
+    if (to) filter.startsAt.$lte = to;
   }
 
   if (req.user.role === 'teacher') {

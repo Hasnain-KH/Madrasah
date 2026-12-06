@@ -19,8 +19,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../context/I18nContext.jsx';
 
-export function Card({ children, className = '' }) {
-  return <section className={`card ${className}`}>{children}</section>;
+export function Card({ children, className = '', ...props }) {
+  return <section className={`card ${className}`} {...props}>{children}</section>;
 }
 
 export function SectionHeader({ title, subtitle, actions, icon: Icon }) {
@@ -58,15 +58,41 @@ const statusStyles = {
   fail: 'bg-danger-50 text-danger-700',
   failed: 'bg-danger-50 text-danger-700',
   leave: 'bg-info-50 text-info-700',
+  left: 'bg-info-50 text-info-700',
+  leaveclass: 'bg-info-50 text-info-700',
+  joined: 'bg-success-50 text-success-700',
+  online: 'bg-success-50 text-success-700',
+  live: 'bg-info-50 text-info-700',
+  verified: 'bg-success-50 text-success-700',
+  succeeded: 'bg-success-50 text-success-700',
+  cancelled: 'bg-surface-sunken text-ink-600',
+  cancel: 'bg-surface-sunken text-ink-600',
+  unconfigured: 'bg-surface-sunken text-ink-600',
+  needsfollowup: 'bg-warning-50 text-warning-700',
+  needs_followup: 'bg-warning-50 text-warning-700',
   inactive: 'bg-surface-sunken text-ink-600',
   draft: 'bg-surface-sunken text-ink-600',
 };
 
-export function Badge({ value }) {
+const badgeLabels = {
+  cancel: 'cancelled',
+  cancelled: 'cancelled',
+  live: 'live',
+  left: 'leaveClass',
+  leaveclass: 'leaveClass',
+  joined: 'present',
+  needsfollowup: 'needsFollowUp',
+  needs_followup: 'needsFollowUp',
+  succeeded: 'completed',
+  unconfigured: 'unconfigured',
+};
+
+export function Badge({ value, label }) {
   const { t } = useI18n();
   const normalized = String(value ?? '').trim().toLowerCase().replaceAll(' ', '_');
-  const translated = t(normalized);
-  const text = translated === normalized ? String(value ?? '—').replaceAll('_', ' ') : translated;
+  const key = badgeLabels[normalized] || normalized;
+  const translated = t(key);
+  const text = label || (translated === key ? String(value ?? '—').replaceAll('_', ' ') : translated);
   return <span className={`badge ${statusStyles[normalized] || 'bg-surface-sunken text-ink-600'}`}>{text}</span>;
 }
 
@@ -260,8 +286,11 @@ export function DataTable({ columns, rows = [], empty, loading, rowKey = (row) =
   const { t } = useI18n();
   if (loading) {
     return (
-      <div className="overflow-hidden">
-        <div className="grid grid-cols-4 gap-4 border-b border-line bg-surface-muted px-4 py-3">
+      <div className="overflow-hidden" aria-busy="true">
+        <div
+          className="grid gap-4 border-b border-line bg-surface-muted px-4 py-3"
+          style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}
+        >
           {columns.map((column) => <span key={column.key} className="skeleton h-3" />)}
         </div>
         <SkeletonRows count={5} columns={columns.length} />
@@ -340,16 +369,18 @@ const statTones = {
   violet: 'bg-brand-50 text-brand-700',
 };
 
-export function StatCard({ icon: Icon, label, value, hint, tone = 'brand' }) {
+export function StatCard({ icon: Icon, label, value, hint, tone = 'brand', loading = false }) {
   return (
-    <Card className="card-interactive flex min-w-0 items-center gap-3 p-4 sm:gap-4 sm:p-5">
-      <span className={`icon-tile h-11 w-11 sm:h-12 sm:w-12 ${statTones[tone] || statTones.brand}`}>
+    <Card className="card-interactive flex min-w-0 items-center gap-3 p-4 sm:gap-4 sm:p-5" aria-busy={loading}>
+      <span className={`icon-tile h-11 w-11 shrink-0 sm:h-12 sm:w-12 ${statTones[tone] || statTones.brand}`}>
         <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
       </span>
       <div className="min-w-0">
-        <p className="truncate text-xs font-semibold uppercase tracking-wide text-ink-500">{label}</p>
-        <p className="mt-1 text-2xl font-extrabold tracking-tight text-ink-900">{value ?? '—'}</p>
-        {hint && <p className="mt-0.5 truncate text-xs text-ink-400">{hint}</p>}
+        <p className="text-xs font-semibold uppercase leading-tight tracking-wide text-ink-500">{label}</p>
+        {loading ? <span className="mt-2 block h-7 w-16 skeleton" aria-label="…" /> : (
+          <p className="mt-1 break-words text-xl font-extrabold tracking-tight text-ink-900 sm:text-2xl">{value ?? '—'}</p>
+        )}
+        {hint && <p className="mt-0.5 text-xs leading-snug text-ink-400">{hint}</p>}
       </div>
     </Card>
   );

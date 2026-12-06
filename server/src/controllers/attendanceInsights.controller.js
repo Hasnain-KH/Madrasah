@@ -37,9 +37,17 @@ async function policyFor(req) {
   return policy;
 }
 
-async function scopedStudents(req) {
+async function scopedStudents(req, classId) {
   const scope = await studentScope(req);
-  return Student.find(scope).select('firstName lastName admissionNumber currentClass assignedTeacher').lean();
+  const query = classId && isId(classId)
+    ? { $and: [scope, { currentClass: classId }] }
+    : scope;
+  return Student.find(query).select('firstName lastName admissionNumber currentClass assignedTeacher').lean();
+}
+
+function requestedClass(req) {
+  const value = req.query.classId || req.body?.classId;
+  return isId(value) ? String(value) : null;
 }
 
 function daysBack(date, count) {
@@ -73,7 +81,7 @@ export const updatePolicy = asyncHandler(async (req, res) => {
 export const absentToday = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
   const targetDay = utcDay(req.query.date);
-  const students = await scopedStudents(req);
+  const students = await scopedStudents(req, requestedClass(req));
   const ids = students.map((item) => item._id);
   const byId = new Map(students.map((item) => [String(item._id), item]));
   const policy = await policyFor(req);
@@ -114,7 +122,7 @@ export const absentToday = asyncHandler(async (req, res) => {
 
 export const repeatedAbsences = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPagination(req.query);
-  const students = await scopedStudents(req);
+  const students = await scopedStudents(req, requestedClass(req));
   const ids = students.map((item) => item._id);
   const byId = new Map(students.map((item) => [String(item._id), item]));
   const policy = await policyFor(req);
@@ -158,7 +166,7 @@ export const repeatedAbsences = asyncHandler(async (req, res) => {
 });
 
 export const attendanceSummary = asyncHandler(async (req, res) => {
-  const students = await scopedStudents(req);
+  const students = await scopedStudents(req, requestedClass(req));
   const ids = students.map((item) => item._id);
   const policy = await policyFor(req);
   const targetDay = utcDay(req.query.date);
@@ -200,20 +208,30 @@ export const attendanceSummary = asyncHandler(async (req, res) => {
     ...calculate(value.records),
   }));
 
-  const submission = await attendanceSubmissionStatus(req, targetDay, ids);
+  const submission = await attendanceSubmissionStatus(req, targetDay, ids, requestedClass(req));
+  const absenceCounts = new Map();
+  for (const record of records) {
+    if (record.status !== 'absent') continue;
+    const key = String(record.student);
+    absenceCounts.set(key, (absenceCounts.get(key) || 0) + 1);
+  }
+  const followUpStudents = [...absenceCounts.values()].filter((count) => count >= policy.absenceThreshold).length;
 
   return sendSuccess(res, {
     period: { from, to: targetDay, windowDays: policy.windowDays },
     threshold: policy.absenceThreshold,
     overall: calculate(records),
+    followUp: { students: followUpStudents, threshold: policy.absenceThreshold },
     classes,
     submission,
   });
 });
 
-async function attendanceSubmissionStatus(req, targetDay, studentIds) {
+async function attendanceSubmissionStatus(req, targetDay, studentIds, classId) {
   if (!(await policyFor(req)).trackSubmission) return [];
-  const classes = await Class.find({ _id: { $in: (await accessibleClassIds(req)) } })
+  const accessible = (await accessibleClassIds(req)).map(String);
+  const allowed = classId ? accessible.filter((id) => id === classId) : accessible;
+  const classes = await Class.find({ _id: { $in: allowed } })
     .select('name teachers')
     .populate('teachers', 'name')
     .lean();
@@ -240,7 +258,7 @@ async function attendanceSubmissionStatus(req, targetDay, studentIds) {
 export const notifyAbsences = asyncHandler(async (req, res) => {
   if (!['admin', 'teacher'].includes(req.user.role)) throw forbidden();
   const targetDay = utcDay(req.query.date || req.body.date);
-  const students = await scopedStudents(req);
+  const students = await scopedStudents(req, requestedClass(req));
   const ids = students.map((item) => item._id);
   const records = await Attendance.find({ student: { $in: ids }, date: targetDay, status: 'absent' }).lean();
   const policy = await policyFor(req);
@@ -278,7 +296,7 @@ export const notifyAbsences = asyncHandler(async (req, res) => {
 });
 
 export const exportAbsencesPdf = asyncHandler(async (req, res) => {
-  const students = await scopedStudents(req);
+  const students = await scopedStudents(req, requestedClass(req));
   const ids = students.map((item) => item._id);
   const targetDay = utcDay(req.query.date);
   const records = await Attendance.find({ student: { $in: ids }, date: targetDay, status: 'absent' })
@@ -302,7 +320,7 @@ export const exportAbsencesPdf = asyncHandler(async (req, res) => {
 });
 
 export const exportAbsencesExcel = asyncHandler(async (req, res) => {
-  const students = await scopedStudents(req);
+  const students = await scopedStudents(req, requestedClass(req));
   const ids = students.map((item) => item._id);
   const targetDay = utcDay(req.query.date);
   const records = await Attendance.find({ student: { $in: ids }, date: targetDay, status: 'absent' })

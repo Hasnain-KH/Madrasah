@@ -9,11 +9,7 @@ import {
 } from '../components/Ui.jsx';
 import notify, { messageOf } from '../utils/feedback.js';
 
-const statusBadge = (status) => ({
-  succeeded: 'completed',
-  verified: 'approved',
-  failed: 'failed',
-}[status] || status || 'inactive');
+const statusBadge = (status) => status || 'inactive';
 
 export default function Backups() {
   const { role } = useAuth();
@@ -22,6 +18,7 @@ export default function Backups() {
 
   const [config, setConfig] = useState(null);
   const [configError, setConfigError] = useState(null);
+  const [configLoading, setConfigLoading] = useState(true);
   const [result, setResult] = useState({ data: [], meta: null });
   const [filters, setFilters] = useState({ page: 1, limit: 20, status: '' });
   const [error, setError] = useState(null);
@@ -57,11 +54,18 @@ export default function Backups() {
     if (record?.restore?.detail) return record.restore.detail;
     return messageOf(err, t('genericError'));
   };
+  const statusLabel = (status) => ({
+    failed: t('failed'),
+    succeeded: t('succeeded'),
+    verified: t('verified'),
+  }[status] || status || '—');
 
   const loadConfig = () => {
+    setConfigLoading(true);
     return api.get('/backups/config')
       .then((data) => { setConfig(data); setConfigError(null); })
-      .catch(setConfigError);
+      .catch(setConfigError)
+      .finally(() => setConfigLoading(false));
   };
 
   const load = () => {
@@ -89,6 +93,12 @@ export default function Backups() {
 
   const trigger = async () => {
     if (busy) return;
+    if (!config?.configured) {
+      notify.error(t('actionFailed'), t('backupRunUnavailable'));
+      setTriggerOpen(false);
+      setTriggerConfirm(false);
+      return;
+    }
     setBusy(true);
     try {
       const reason = triggerReason.trim();
@@ -157,7 +167,7 @@ export default function Backups() {
   const columns = [
     { key: 'startedAt', header: t('date'), render: (row) => formatDateTime(row.startedAt || row.createdAt) },
     { key: 'provider', header: t('provider'), render: (row) => row.provider || '—' },
-    { key: 'status', header: t('status'), render: (row) => <Badge value={statusBadge(row.status)} /> },
+    { key: 'status', header: t('status'), render: (row) => <Badge value={statusBadge(row.status)} label={statusLabel(row.status)} /> },
     {
       key: 'details', header: t('details'),
       render: (row) => (
@@ -175,7 +185,8 @@ export default function Backups() {
             <button
               type="button"
               className="btn-secondary btn-sm"
-              disabled={Boolean(busyId)}
+              disabled={Boolean(busyId) || !config?.configured}
+              title={!config?.configured ? t('backupRunUnavailable') : undefined}
               onClick={() => verify(row)}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${busyId === row._id ? 'animate-spin' : ''}`} /> {t('verify')}
@@ -185,7 +196,9 @@ export default function Backups() {
             type="button"
             className="btn-secondary btn-sm"
             disabled={!canRestore(row) || busy}
-            title={!config?.configured || !config?.restoreEnabled ? t('configurationRequired') : undefined}
+            title={!config?.configured || !config?.restoreEnabled
+              ? t('restoreDisabledHint')
+              : row?.status !== 'verified' ? t('verifiedBackupRequired') : undefined}
             onClick={() => openRestore(row)}
           >
             <RotateCcw className="h-3.5 w-3.5" /> {t('restore')}
@@ -213,6 +226,8 @@ export default function Backups() {
         <button
           type="button"
           className="btn-primary"
+          disabled={configLoading || !config?.configured}
+          title={config && !config.configured ? t('backupRunUnavailable') : undefined}
           onClick={() => { setTriggerOpen(true); setTriggerConfirm(false); setTriggerReason(''); }}
         >
           <Play className="h-4 w-4" /> {t('triggerBackup')}
@@ -227,17 +242,26 @@ export default function Backups() {
           <>
             <div className="grid gap-x-6 sm:grid-cols-2">
               <TextRow label={t('provider')} value={config?.provider || '—'} />
-              <TextRow label={t('status')} value={<Badge value={config?.configured ? 'active' : 'inactive'} />} />
-              <TextRow label={t('restore')} value={<Badge value={config?.restoreEnabled ? 'active' : 'inactive'} />} />
-              <TextRow label={t('reason')} value={config?.reason || '—'} />
+              <TextRow
+                label={t('status')}
+                value={<Badge value={config?.configured ? 'active' : 'inactive'} label={config?.configured ? t('active') : t('inactive')} />}
+              />
+              <TextRow
+                label={t('restore')}
+                value={<Badge value={config?.restoreEnabled ? 'active' : 'inactive'} label={config?.restoreEnabled ? t('active') : t('inactive')} />}
+              />
+              {config?.configured && config?.reason && <TextRow label={t('reason')} value={config.reason} />}
             </div>
             {config && !config.configured && (
               <div className="mt-4">
-                <Alert variant="warning" title={t('configurationRequired')}>{config.reason || t('genericError')}</Alert>
+                <Alert variant="warning" title={t('configurationRequired')}>
+                  <p className="font-medium">{t('backupSetupRequired')}</p>
+                  {config.reason && <p className="mt-1 break-words font-mono text-xs opacity-80">{config.reason}</p>}
+                </Alert>
               </div>
             )}
             {config?.configured && !config.restoreEnabled && (
-              <div className="mt-4"><InlineNote icon={ShieldAlert}>{t('configurationRequired')}</InlineNote></div>
+              <div className="mt-4"><InlineNote icon={ShieldAlert}>{t('restoreDisabledHint')}</InlineNote></div>
             )}
           </>
         )}
@@ -254,10 +278,10 @@ export default function Backups() {
           >
             <option value="">{t('allStatuses')}</option>
             {['failed', 'succeeded', 'verified'].map((status) => (
-              <option key={status} value={status}>{statusBadge(status) ? t(statusBadge(status)) : status}</option>
+              <option key={status} value={status}>{statusLabel(status)}</option>
             ))}
           </select>
-          <Badge value={String(result.meta?.total ?? result.data.length)} />
+          <Badge value={`${result.meta?.total ?? result.data.length} ${t('records')}`} />
         </Toolbar>
 
         {error ? <ErrorState message={messageOf(error, t('actionFailed'))} onRetry={load} /> : (
@@ -266,7 +290,11 @@ export default function Backups() {
               columns={columns}
               rows={result.data}
               loading={loading}
-              empty={{ icon: Database, title: t('backups'), hint: t('backupsHint') }}
+              empty={{
+                icon: Database,
+                title: t('backups'),
+                hint: config?.configured ? t('noDataHint') : t('backupEmptyHint'),
+              }}
             />
             <Pagination meta={result.meta} onChange={(page) => setFilters({ ...filters, page })} />
           </>
@@ -311,8 +339,8 @@ export default function Backups() {
         description={t('cannotUndo')}
       >
         <div className="space-y-4">
-          <Alert variant="warning" title={t('configurationRequired')}>
-            {config?.configured && config?.restoreEnabled ? t('cannotUndo') : t('backupsHint')}
+          <Alert variant="warning" title={config?.configured && config?.restoreEnabled ? t('cannotUndo') : t('configurationRequired')}>
+            {config?.configured && config?.restoreEnabled ? t('cannotUndo') : t('restoreDisabledHint')}
           </Alert>
           <Field label={t('reason')} required>
             <textarea
@@ -356,12 +384,12 @@ export default function Backups() {
         {detail && (
           <div className="grid gap-x-6 sm:grid-cols-2">
             <TextRow label={t('date')} value={formatDateTime(detail.startedAt || detail.createdAt)} />
-            <TextRow label={t('status')} value={<Badge value={statusBadge(detail.status)} />} />
+            <TextRow label={t('status')} value={<Badge value={statusBadge(detail.status)} label={statusLabel(detail.status)} />} />
             <TextRow label={t('provider')} value={detail.provider || '—'} />
-            <TextRow label={t('details')} value={detail.checksum || '—'} />
-            <TextRow label={t('notes')} value={detail.errorMessage || '—'} />
-            <TextRow label={t('verify')} value={detail.verification?.detail || '—'} />
-            <TextRow label={t('restore')} value={detail.restore?.detail || '—'} />
+            <TextRow label={t('checksum')} value={detail.checksum || '—'} />
+            <TextRow label={t('errorMessage')} value={detail.errorMessage || '—'} />
+            <TextRow label={t('verification')} value={detail.verification?.detail || '—'} />
+            <TextRow label={t('restoreResult')} value={detail.restore?.detail || '—'} />
           </div>
         )}
         <ModalFooter>

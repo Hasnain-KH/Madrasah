@@ -54,7 +54,9 @@ export function messageOf(error, fallback = tr('genericError')) {
     : tr('noPermission');
   if (status === 404) return tr('recordNotFound');
   if (status === 429) return tr('tooManyRequests');
-  if (status >= 500) return tr('serverError');
+  // Provider errors (backup webhook, Jitsi 503) carry an explicit server
+  // reason. Show it instead of hiding it behind a generic 5xx message.
+  if (status >= 500) return serverMessage || tr('serverError');
   return serverMessage || fallbackMessage(fallback);
 }
 
