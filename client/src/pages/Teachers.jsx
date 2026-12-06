@@ -30,6 +30,16 @@ export default function Teachers() {
   const [confirm, setConfirm] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [photoFile, setPhotoFile] = useState(null);
+
+  const uploadPhoto = async (resourceType, resourceId) => {
+    if (!photoFile) return;
+    const body = new FormData();
+    body.append('file', photoFile);
+    body.append('resourceType', resourceType);
+    body.append('resourceId', resourceId);
+    await api.upload('/media/profile-photo', body);
+  };
 
   const load = () => {
     setError(null);
@@ -41,9 +51,15 @@ export default function Teachers() {
     event.preventDefault();
     setSaving(true);
     try {
-      await api.post('/teachers', form);
+      const created = await api.post('/teachers', form);
+      try {
+        await uploadPhoto('teacher', created._id);
+      } catch (uploadError) {
+        notify.error(t('photoUploadFailed'), messageOf(uploadError, 'Photo upload failed'));
+      }
       notify.success(t('accountCreated'), form.name);
       setModal(null);
+      setPhotoFile(null);
       setForm(empty);
       load();
     } catch (err) {
@@ -54,6 +70,7 @@ export default function Teachers() {
   };
 
   const openEdit = (row) => {
+    setPhotoFile(null);
     setForm({
       name: row.name,
       email: row.email || '',
@@ -72,11 +89,34 @@ export default function Teachers() {
     try {
       const { name, email, employeeId, phone, specialization, isExaminer } = form;
       await api.patch(`/teachers/${modal.row._id}`, { name, email, employeeId, phone, specialization, isExaminer });
+      try {
+        await uploadPhoto('teacher', modal.row._id);
+      } catch (uploadError) {
+        notify.error(t('photoUploadFailed'), messageOf(uploadError, 'Photo upload failed'));
+      }
       notify.success(t('accountUpdated'), modal.row.name);
       setModal(null);
+      setPhotoFile(null);
       load();
     } catch (err) {
       notify.apiError(err, 'Could not update teacher');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removePhoto = async () => {
+    const row = modal?.row;
+    if (!row) return;
+    setSaving(true);
+    try {
+      await api.delData('/media/profile-photo', { resourceType: 'teacher', resourceId: row._id });
+      notify.success(t('photoRemoved'), row.name);
+      setModal(null);
+      setPhotoFile(null);
+      load();
+    } catch (err) {
+      notify.apiError(err, 'Could not remove photo');
     } finally {
       setSaving(false);
     }
@@ -197,7 +237,7 @@ export default function Teachers() {
         title={t('teachers')}
         subtitle={t('teachersHint')}
       >
-        <button type="button" className="btn-primary" onClick={() => { setForm(empty); setModal({ type: 'create' }); }}>
+        <button type="button" className="btn-primary" onClick={() => { setForm(empty); setPhotoFile(null); setModal({ type: 'create' }); }}>
           <Plus className="h-4 w-4" /> {t('addNew')}
         </button>
       </PageHeader>
@@ -250,6 +290,14 @@ export default function Teachers() {
           <Field label={t('specialization')}>
             <input className="input" autoComplete="off" value={form.specialization} onChange={(e) => setForm({ ...form, specialization: e.target.value })} />
           </Field>
+          <Field label={t('profilePhoto')} hint={t('profilePhotoHint')} className="sm:col-span-2">
+            <input
+              className="input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+            />
+          </Field>
           <label className="flex items-center gap-2 text-sm text-ink-700 sm:col-span-2">
             <input type="checkbox" checked={form.isExaminer} onChange={(e) => setForm({ ...form, isExaminer: e.target.checked })} />
             {t('authorisedExaminer')}
@@ -278,6 +326,21 @@ export default function Teachers() {
           </Field>
           <Field label={t('specialization')} className="sm:col-span-2">
             <input className="input" autoComplete="off" value={form.specialization} onChange={(e) => setForm({ ...form, specialization: e.target.value })} />
+          </Field>
+          <Field label={t('profilePhoto')} hint={t('profilePhotoHint')} className="sm:col-span-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="input"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
+              />
+              {modal?.row?.photoUrl && (
+                <button type="button" className="btn-secondary btn-sm" disabled={saving} onClick={removePhoto}>
+                  {t('removePhoto')}
+                </button>
+              )}
+            </div>
           </Field>
           <label className="flex items-center gap-2 text-sm text-ink-700 sm:col-span-2">
             <input type="checkbox" checked={form.isExaminer} onChange={(e) => setForm({ ...form, isExaminer: e.target.checked })} />

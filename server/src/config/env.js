@@ -86,6 +86,17 @@ export const env = {
     demoData: flagEnabled(process.env.SEED_DEMO_DATA, !isProduction),
     demoPassword: process.env.SEED_DEMO_PASSWORD || '',
   },
+  // Media storage is opt-in. Without all three values the media endpoints return
+  // an explicit configuration-required state; the rest of the API keeps working.
+  // Secrets stay server-side and are never forwarded to the client.
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+    apiKey: process.env.CLOUDINARY_API_KEY || '',
+    apiSecret: process.env.CLOUDINARY_API_SECRET || '',
+    get configured() {
+      return Boolean(this.cloudName && this.apiKey && this.apiSecret);
+    },
+  },
   // The video provider is opt-in. Without all three values the API returns an
   // explicit configuration-required state; it never invents a working meeting.
   jitsi: {

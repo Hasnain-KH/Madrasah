@@ -21,6 +21,7 @@ import identityRoutes from './identity.routes.js';
 import backupRoutes from './backup.routes.js';
 import auditRoutes from './audit.routes.js';
 import importRoutes from './import.routes.js';
+import mediaRoutes from './media.routes.js';
 import onlineSessionRoutes from './onlineSession.routes.js';
 
 const router = Router();
@@ -52,6 +53,7 @@ router.use('/identity', identityRoutes);
 router.use('/backups', backupRoutes);
 router.use('/audit', auditRoutes);
 router.use('/imports', importRoutes);
+router.use('/media', mediaRoutes);
 router.use('/online-sessions', onlineSessionRoutes);
 
 export default router;

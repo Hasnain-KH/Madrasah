@@ -4,6 +4,7 @@ import { Student } from '../models/Student.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { conflict, notFound } from '../utils/apiError.js';
 import { getPagination, paginationMeta, sendSuccess } from '../utils/http.js';
+import { withResolvedPhoto, withResolvedPhotos } from '../utils/photo.js';
 import { recordAudit } from '../services/audit.service.js';
 import { notifyUsers } from '../services/notification.service.js';
 import { requireAccessibleTeacher, studentScope, teacherProfileForUser } from '../utils/scope.js';
@@ -45,7 +46,7 @@ export const createTeacher = asyncHandler(async (req, res) => {
       link: '/teacher',
     });
     await recordAudit({ req, action: 'TEACHER_CREATED', resourceType: 'Teacher', resourceId: teacher._id });
-    return sendSuccess(res, teacher, 201);
+    return sendSuccess(res, withResolvedPhoto(teacher), 201);
   } catch (error) {
     // Compensating cleanup keeps provisioning from leaving half-created records.
     if (teacher) await Teacher.deleteOne({ _id: teacher._id });
@@ -74,12 +75,12 @@ export const listTeachers = asyncHandler(async (req, res) => {
     Teacher.find(filter).sort({ name: 1 }).skip(skip).limit(limit).lean(),
     Teacher.countDocuments(filter),
   ]);
-  return sendSuccess(res, teachers, 200, paginationMeta(total, page, limit));
+  return sendSuccess(res, withResolvedPhotos(teachers), 200, paginationMeta(total, page, limit));
 });
 
 export const getTeacher = asyncHandler(async (req, res) => {
   const teacher = await requireAccessibleTeacher(req, req.params.id);
-  return sendSuccess(res, teacher);
+  return sendSuccess(res, withResolvedPhoto(teacher));
 });
 
 export const updateTeacher = asyncHandler(async (req, res) => {
@@ -96,7 +97,7 @@ export const updateTeacher = asyncHandler(async (req, res) => {
     });
   }
   await recordAudit({ req, action: 'TEACHER_UPDATED', resourceType: 'Teacher', resourceId: teacher._id });
-  return sendSuccess(res, teacher);
+  return sendSuccess(res, withResolvedPhoto(teacher));
 });
 
 export const deactivateTeacher = asyncHandler(async (req, res) => {
@@ -104,7 +105,7 @@ export const deactivateTeacher = asyncHandler(async (req, res) => {
   if (!teacher) throw notFound('Teacher not found');
   await User.findByIdAndUpdate(teacher.user, { isActive: false });
   await recordAudit({ req, action: 'TEACHER_DEACTIVATED', resourceType: 'Teacher', resourceId: teacher._id });
-  return sendSuccess(res, teacher);
+  return sendSuccess(res, withResolvedPhoto(teacher));
 });
 
 export const teacherStudents = asyncHandler(async (req, res) => {
@@ -114,5 +115,5 @@ export const teacherStudents = asyncHandler(async (req, res) => {
     .populate('currentClass', 'name category')
     .sort({ firstName: 1 })
     .lean();
-  return sendSuccess(res, students);
+  return sendSuccess(res, withResolvedPhotos(students));
 });

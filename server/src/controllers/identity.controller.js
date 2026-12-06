@@ -10,6 +10,7 @@ import { env } from '../config/env.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { badRequest, forbidden, notFound } from '../utils/apiError.js';
 import { getPagination, paginationMeta, sendSuccess } from '../utils/http.js';
+import { resolvePhotoUrl } from '../utils/photo.js';
 import { getAccessibleStudent, requireAccessibleClass } from '../utils/scope.js';
 import { accessibleStudentIdsForUser } from '../services/advancedAccess.js';
 import { notifyParentsOfStudent } from '../services/notification.service.js';
@@ -29,7 +30,7 @@ function cardData(student, { includeContact = false } = {}) {
     className: student.currentClass?.name || '—',
     category: student.currentClass?.category || student.educationalLevel || '—',
     academicYear: student.currentClass?.academicYear || '',
-    photoUrl: student.photoUrl || null,
+    photoUrl: resolvePhotoUrl(student),
     branding: {
       name: env.branding.name,
       logoUrl: env.branding.logoUrl || null,

@@ -36,6 +36,11 @@ export const get = (url, params) => api.get(url, { params }).then((response) => 
 export const post = (url, body) => api.post(url, body).then((response) => response.data.data);
 export const patch = (url, body) => api.patch(url, body).then((response) => response.data.data);
 export const del = (url) => api.delete(url).then((response) => response.data.data);
+// Let the browser set the multipart boundary; never force application/json.
+export const upload = (url, formData) => api
+  .post(url, formData, { timeout: 60000, headers: { 'Content-Type': undefined } })
+  .then((response) => response.data.data);
+export const delData = (url, body) => api.delete(url, { data: body }).then((response) => response.data.data);
 export const getMeta = (url, params) => api.get(url, { params }).then((response) => ({
   data: response.data.data,
   meta: response.data.meta,

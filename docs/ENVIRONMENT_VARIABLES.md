@@ -20,6 +20,9 @@ Copy-Item server\.env.example server\.env
 | `MONGO_URI` | Local fallback in `server/src/config/env.js`; placeholder in `server/.env.example` | Yes (for real DB usage) | MongoDB connection string used by `npm start`, `npm run dev:server`, and `npm run seed`. Replace the placeholder with a real Atlas URI; production fails fast if missing/placeholder. Tests use `MONGOMS_URI` instead. |
 | `JWT_SECRET` | Development-only fallback in `server/src/config/env.js`; placeholder in `server/.env.example` | Yes (set a strong secret) | Secret used to sign/verify JWTs. Use a non-placeholder value of at least 32 chars; production fails fast on weak/placeholder values. |
 | `JWT_EXPIRES` | `7d` | No | JWT expiration passed to `jsonwebtoken.sign`. |
+| `CLOUDINARY_CLOUD_NAME` | empty | For profile photos | Cloudinary product-environment cloud name. All three `CLOUDINARY_*` values must be set or media endpoints return 503; unrelated features keep working. |
+| `CLOUDINARY_API_KEY` | empty | For profile photos | Cloudinary API key. Server-side only; never sent to the client. |
+| `CLOUDINARY_API_SECRET` | empty | For profile photos | Cloudinary API secret. Server-side only; never logged or returned by the API. |
 | `SEED_ADMIN_EMAIL` | `admin@madrasa.local` | No | Seeded admin account email. |
 | `SEED_ADMIN_PASSWORD` | **None** — must be set explicitly | **Yes (for seeding)** | Seeded admin password. Must be strong: 12+ characters with lowercase, uppercase, digit and symbol. Placeholders/weak values are rejected; the value is never logged. |
 | `SEED_ADMIN_NAME` | `System Administrator` | No | Seeded admin display name. |
@@ -37,6 +40,14 @@ Copy-Item server\.env.example server\.env
 - Rate limiting is applied to `/api` only when `NODE_ENV !== 'test'`.
 - Automated tests set `NODE_ENV=test` and use `MONGOMS_URI` via `server/tests/globalSetup.js`, not `MONGO_URI`; Jest config is in `server/package.json`.
 - There are no `SMTP_URL` or `SMS_PROVIDER_URL` variables in `server/.env.example` or the codebase. Notifications are in-app only; external email/SMS delivery is a manual future integration.
+
+### Cloudinary profile-photo storage
+
+- Set all three `CLOUDINARY_*` variables in `server/.env` to enable private student/teacher photos. Missing values never stop the server: `/api/media/profile-photo` returns 503 while health, student, teacher and identity-card routes continue to work.
+- APIs (Admin token required): `POST /api/media/profile-photo` (`multipart/form-data`: `file`, `resourceType=student|teacher`, `resourceId`) and `DELETE /api/media/profile-photo` (JSON: `resourceType`, `resourceId`).
+- Accepted images: JPEG, PNG and WebP up to 2 MB. The server checks MIME type, magic bytes and decodes/re-encodes the image before upload. Client filenames and remote URLs are never used as storage paths.
+- Uploads use the official Cloudinary Node SDK with `type: authenticated`, a server-generated public ID, `X-Robots-Tag: noindex`, and short-lived signed URLs (10 minutes) generated per authorised response. No public CDN URL or API credential is stored in MongoDB or sent to the frontend.
+- Legacy `photoUrl` values remain in place until an Admin uploads or removes a photo; new photos set `photoProvider: 'cloudinary'`, `photoPublicId` and `photoFormat`. Signed URLs are regenerated on read, so they are never persisted in the database.
 
 ## Client (`client` / Vite)
 

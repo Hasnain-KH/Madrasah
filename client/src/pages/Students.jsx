@@ -29,6 +29,7 @@ export default function Students() {
   const [modal, setModal] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [photoFile, setPhotoFile] = useState(null);
 
   const base = `/${role}`;
   const search = params.get('search') || '';
@@ -72,9 +73,23 @@ export default function Students() {
       Object.keys(payload).forEach((key) => {
         if (payload[key] === '' && ['assignedTeacher', 'currentClass', 'dateOfBirth'].includes(key)) delete payload[key];
       });
-      await api.post('/students', payload);
+      const created = await api.post('/students', payload);
+
+      if (photoFile) {
+        const body = new FormData();
+        body.append('file', photoFile);
+        body.append('resourceType', 'student');
+        body.append('resourceId', created._id);
+        try {
+          await api.upload('/media/profile-photo', body);
+        } catch (uploadError) {
+          notify.error(t('photoUploadFailed'), messageOf(uploadError, 'Photo upload failed'));
+        }
+      }
+
       notify.success(t('studentRegistered'));
       setModal(false);
+      setPhotoFile(null);
       setForm(emptyForm);
       load();
     } catch (err) {
@@ -259,8 +274,16 @@ export default function Students() {
               onChange={(event) => setForm({ ...form, address: event.target.value })}
             />
           </Field>
+          <Field label={t('profilePhoto')} hint={t('profilePhotoHint')} className="sm:col-span-2">
+            <input
+              className="input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(event) => setPhotoFile(event.target.files?.[0] || null)}
+            />
+          </Field>
           <ModalFooter className="sm:col-span-2">
-            <button type="button" className="btn-secondary" onClick={() => setModal(false)}>{t('cancel')}</button>
+            <button type="button" className="btn-secondary" onClick={() => { setModal(false); setPhotoFile(null); }}>{t('cancel')}</button>
             <button className="btn-primary" disabled={saving}>{saving ? t('loading') : t('save')}</button>
           </ModalFooter>
         </form>

@@ -68,7 +68,8 @@ export const studentSchema = z.object({
   assignedTeacher: optionalObjectId.nullable(),
   currentClass: optionalObjectId.nullable(),
   educationalLevel: z.string().trim().max(80).optional().or(z.literal('')),
-  photoUrl: z.string().trim().max(500).optional().or(z.literal('')),
+  // Remote URLs are intentionally not accepted here. Existing photoUrl values
+  // are preserved in storage, but new photos must go through /api/media.
   enrollmentStatus: z.enum(['active', 'inactive', 'graduated', 'transferred']).optional().default('active'),
   notes: z.string().trim().max(1000).optional().or(z.literal('')),
 });
@@ -400,6 +401,11 @@ export const restoreSchema = z.object({
     errorMap: () => ({ message: 'Type RESTORE to confirm the restore' }),
   }),
   reason: z.string().trim().min(5).max(500),
+});
+
+export const mediaTargetSchema = z.object({
+  resourceType: z.enum(['student', 'teacher']),
+  resourceId: objectId,
 });
 
 export const importFileSchema = z.object({

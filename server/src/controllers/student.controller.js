@@ -8,6 +8,7 @@ import { ParaTest } from '../models/ParaTest.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { conflict, notFound } from '../utils/apiError.js';
 import { getPagination, paginationMeta, sendSuccess } from '../utils/http.js';
+import { withResolvedPhoto, withResolvedPhotos } from '../utils/photo.js';
 import { recordAudit } from '../services/audit.service.js';
 import { getAccessibleStudent, studentScope } from '../utils/scope.js';
 
@@ -53,7 +54,7 @@ export const listStudents = asyncHandler(async (req, res) => {
       .lean(),
     Student.countDocuments(filter),
   ]);
-  return sendSuccess(res, students, 200, paginationMeta(total, page, limit));
+  return sendSuccess(res, withResolvedPhotos(students), 200, paginationMeta(total, page, limit));
 });
 
 export const createStudent = asyncHandler(async (req, res) => {
@@ -62,7 +63,7 @@ export const createStudent = asyncHandler(async (req, res) => {
   }
   const student = await Student.create({ ...req.body, createdBy: req.user._id });
   await recordAudit({ req, action: 'STUDENT_CREATED', resourceType: 'Student', resourceId: student._id });
-  return sendSuccess(res, student, 201);
+  return sendSuccess(res, withResolvedPhoto(student), 201);
 });
 
 export const getStudent = asyncHandler(async (req, res) => {
@@ -72,7 +73,7 @@ export const getStudent = asyncHandler(async (req, res) => {
       { path: 'currentClass', select: 'name category academicYear description' },
     ],
   });
-  return sendSuccess(res, student);
+  return sendSuccess(res, withResolvedPhoto(student));
 });
 
 export const updateStudent = asyncHandler(async (req, res) => {
@@ -88,7 +89,7 @@ export const updateStudent = asyncHandler(async (req, res) => {
     runValidators: true,
   }).lean();
   await recordAudit({ req, action: 'STUDENT_UPDATED', resourceType: 'Student', resourceId: student._id });
-  return sendSuccess(res, student);
+  return sendSuccess(res, withResolvedPhoto(student));
 });
 
 export const deactivateStudent = asyncHandler(async (req, res) => {
@@ -99,7 +100,7 @@ export const deactivateStudent = asyncHandler(async (req, res) => {
   ).lean();
   if (!student) throw notFound('Student not found');
   await recordAudit({ req, action: 'STUDENT_DEACTIVATED', resourceType: 'Student', resourceId: student._id });
-  return sendSuccess(res, student);
+  return sendSuccess(res, withResolvedPhoto(student));
 });
 
 // Transfers change currentClass only; all historical records keep their own snapshots.
@@ -118,7 +119,7 @@ export const transferStudent = asyncHandler(async (req, res) => {
     resourceId: student._id,
     details: { classId, assignedTeacher, note },
   });
-  return sendSuccess(res, student);
+  return sendSuccess(res, withResolvedPhoto(student));
 });
 
 export const studentHistory = asyncHandler(async (req, res) => {
@@ -132,7 +133,7 @@ export const studentHistory = asyncHandler(async (req, res) => {
     ParaTest.find({ student: studentId }).sort({ examDate: -1 }).lean(),
   ]);
   return sendSuccess(res, {
-    student,
+    student: withResolvedPhoto(student),
     attendance,
     reports,
     permissions,
