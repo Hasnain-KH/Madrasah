@@ -14,7 +14,7 @@ Copy-Item server\.env.example server\.env
 
 | Variable | Default (from code/env example) | Required | Description |
 | --- | --- | --- | --- |
-| `NODE_ENV` | `development` | No | Runtime mode (`development`, `test`, `production`). Affects behavior such as CORS strictness in production, error response details in non-production, rate limiter activation (disabled in tests), and audit log console output. |
+| `NODE_ENV` | `development` | No locally; required as `production` in Vercel Preview and Production | Runtime mode (`development`, `test`, `production`). Affects behavior such as CORS strictness in production, error response details in non-production, rate limiter activation (disabled in tests), and audit log console output. |
 | `PORT` | `5000` | No | HTTP port for the API server. |
 | `HOST` | `0.0.0.0` | No | Bind host for the API server. |
 | `MONGO_URI` | Local fallback in `server/src/config/env.js`; placeholder in `server/.env.example` | Yes (for real DB usage) | MongoDB connection string used by `npm start`, `npm run dev:server`, and `npm run seed`. Replace the placeholder with a real Atlas URI; production fails fast if missing/placeholder. Tests use `MONGOMS_URI` instead. |
@@ -28,18 +28,22 @@ Copy-Item server\.env.example server\.env
 | `SEED_ADMIN_NAME` | `System Administrator` | No | Seeded admin display name. |
 | `SEED_DEMO_DATA` | `true` outside production, `false` in production | No | Whether `npm run seed` also creates demo teacher/examiner/parent accounts, classes, students and guardian links. Production requires explicit opt-in. |
 | `SEED_DEMO_PASSWORD` | None | Only when demo data is enabled in production | Strong password applied to seeded demo users in production (same 12+ character rule). Development demo passwords come from `server/src/scripts/seed.js`. |
-| `CORS_ORIGINS` | `http://localhost:5173` (code fallback) / local dev origins in the example | Recommended | Comma-separated allowed browser origins. In production, requests from origins not in this list are rejected and `*` is rejected at startup (wildcard CORS is development-only). Non-production middleware is permissive. |
+| `CORS_ORIGINS` | `http://localhost:5173` (code fallback) / local dev origins in the example | Required for split frontend/API deployments | Comma-separated allowed browser origins. In production, requests from origins not in this list are rejected and `*` is rejected at startup (wildcard CORS is development-only). Non-production middleware is permissive. |
 | `RATE_LIMIT_WINDOW_MS` | `900000` (15 min) | No | Rate-limit window in milliseconds for API and auth limiters. |
 | `RATE_LIMIT_MAX` | `300` | No | Max requests per window for general `/api` limiter. |
 | `AUTH_RATE_LIMIT_MAX` | `20` | No | Max failed/success-tracked auth attempts per window for login limiter (`skipSuccessfulRequests: true`). |
+| `UPSTASH_REDIS_REST_URL` | Empty | Required in production | HTTPS Upstash Redis REST endpoint. Production fails fast without it; local development may omit it and uses the existing in-memory limiter. |
+| `UPSTASH_REDIS_REST_TOKEN` | Empty | Required in production | Upstash Redis REST bearer token. Keep it server-side and separate by Preview/Production environment. Redis request failures fail closed rather than using per-instance memory in production. |
+| `TRUST_PROXY_HOPS` | `0` locally; `1` in production | No | Number of trusted reverse-proxy hops used for `req.ip`. Keep `1` behind Vercel; production accepts 1–5 only. |
 
 ### Notes
 - `server/src/config/env.js` loads `server/.env` via `dotenv`, anchored to that file so it works regardless of the current working directory. Values already set in the shell/CI are not overwritten by the file. It parses integers/comma-separated origins.
-- In production the server fails fast on: missing/placeholder `MONGO_URI`, weak/placeholder `JWT_SECRET` (< 32 chars), or `CORS_ORIGINS=*`; `*` is allowed only for development.
+- In production the server fails fast on: missing/placeholder `MONGO_URI`, weak/placeholder `JWT_SECRET` (< 32 chars), wildcard or non-HTTPS/non-origin `CORS_ORIGINS`, missing Upstash Redis credentials, or an invalid `TRUST_PROXY_HOPS`.
 - JWT payload contains `{ sub, role, pwd, ver }`; user must be active to pass `protect` middleware. `pwd` (password-change timestamp) and `ver` (`tokenVersion`) are checked on every request; password changes, Admin resets and logout increment the version so older tokens are rejected. While `mustChangePassword` is true, only `/auth/me`, `/auth/change-password` and `/auth/logout` are allowed.
-- Rate limiting is applied to `/api` only when `NODE_ENV !== 'test'`.
+- General API, authentication, and sensitive-action limits use the Upstash Redis REST store when configured. Production requires it and does not fall back to memory; local development can omit it. Rate limiting is applied to `/api` only when `NODE_ENV !== 'test'`.
 - Automated tests set `NODE_ENV=test` and use `MONGOMS_URI` via `server/tests/globalSetup.js`, not `MONGO_URI`; Jest config is in `server/package.json`.
 - There are no `SMTP_URL` or `SMS_PROVIDER_URL` variables in `server/.env.example` or the codebase. Notifications are in-app only; external email/SMS delivery is a manual future integration.
+- For the two-project Vercel deployment, see [Vercel Deployment](VERCEL_DEPLOYMENT.md) for Root Directory settings, environment scopes, database isolation, and Preview checks.
 
 ### Cloudinary profile-photo storage
 
@@ -55,11 +59,11 @@ Vite exposes variables prefixed with `VITE_` to client code.
 
 | Variable | Default | Required | Description |
 | --- | --- | --- | --- |
-| `VITE_API_URL` | `/api` (Axios client fallback) and `http://localhost:5000` (dev proxy target fallback) | No for local dev with proxy | Base URL for API requests. In dev, leaving unset works with Vite proxy (`/api` -> backend). For deployed/static hosting, set to full API origin+path (e.g. `https://api.example.com/api`). |
+| `VITE_API_URL` | `/api` (Axios client fallback) and `http://localhost:5000` (dev proxy target fallback) | Required at production build time | Base URL for API requests. In dev, leaving unset works with Vite proxy (`/api` -> backend). Production builds require a valid HTTPS origin ending exactly in `/api` (e.g. `https://api.example.com/api`); credentials, query strings, and fragments are rejected. This value is embedded in the public frontend build and must not contain credentials. |
 
 ### Where used
 - `client/src/api/client.js`: `axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api' })`
-- `client/vite.config.js`: dev server proxy target `process.env.VITE_API_URL || 'http://localhost:5000'` (note: Vite config reads Node env at config time; runtime client requests use `import.meta.env.VITE_API_URL`)
+- `client/vite.config.js`: production build validation and dev server proxy configuration. The dev proxy uses only the configured API origin, while browser requests use the full `/api` URL.
 
 ## Security Recommendations
 - Use a unique, high-entropy `JWT_SECRET` per environment.
@@ -71,7 +75,7 @@ Vite exposes variables prefixed with `VITE_` to client code.
 
 ## Advanced Module Variables (server)
 
-These are read by `server/src/config/env.js`. **They are not currently listed in `server/.env.example`**; add them explicitly to `server/.env` or inject them in the platform. No provider credentials or example secrets are included in this repository. None of these integrations is activated by default.
+These are read by `server/src/config/env.js` and listed as placeholders in `server/.env.example`. For Vercel, configure them only in the backend project and only for the environments where the integration is enabled. No provider credentials or example secrets are included in this repository. None of these integrations is activated by default.
 
 | Variable | Default (code) | Required | Description |
 | --- | --- | --- | --- |
@@ -106,4 +110,4 @@ These are read by `server/src/config/env.js`. **They are not currently listed in
 
 ### Notes on production validation
 
-`env.js` fails fast only on `MONGO_URI`, `JWT_SECRET` and wildcard `CORS_ORIGINS`. Advanced providers are optional and degrade explicitly (503 for Jitsi join, 502 for unconfigured backups). Rate limits for sensitive actions are derived from `RATE_LIMIT_MAX`: `max(5, floor(RATE_LIMIT_MAX / 10))` per `RATE_LIMIT_WINDOW_MS`. See [Advanced Modules](ADVANCED_MODULES.md) and [Deployment](DEPLOYMENT.md).
+`env.js` fails fast on required production database, JWT, HTTPS CORS, Upstash Redis, and trusted-proxy settings. Advanced providers are optional and degrade explicitly (503 for Jitsi join, 502 for unconfigured backups). Rate limits for sensitive actions are derived from `RATE_LIMIT_MAX`: `max(5, floor(RATE_LIMIT_MAX / 10))` per `RATE_LIMIT_WINDOW_MS`. See [Advanced Modules](ADVANCED_MODULES.md) and [Deployment](DEPLOYMENT.md).

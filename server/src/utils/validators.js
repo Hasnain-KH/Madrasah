@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isStrongPassword } from './passwordPolicy.js';
 
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid identifier');
 const optionalObjectId = objectId.optional();
@@ -7,9 +8,7 @@ const dateString = z.string().refine((value) => !Number.isNaN(new Date(value).ge
 
 export const passwordSchema = z
   .string()
-  .min(8, 'Password must be at least 8 characters')
-  .regex(/[A-Za-z]/, 'Password must contain a letter')
-  .regex(/[0-9]/, 'Password must contain a number');
+  .refine(isStrongPassword, 'Password must be at least 12 characters with upper/lowercase letters, a number, and a symbol; common passwords are not allowed');
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('Valid email required'),

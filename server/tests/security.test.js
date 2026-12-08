@@ -27,7 +27,7 @@ describe('Security, validation and error handling', () => {
   it('prevents parents from creating academic records', async () => {
     const { User } = await import('../src/models/User.js');
     const { Parent } = await import('../src/models/Parent.js');
-    const user = await User.create({ name: 'Parent', email: 'sec-parent@test.local', password: 'Test@12345', role: 'parent' });
+    const user = await User.create({ name: 'Parent', email: 'sec-parent@test.local', password: 'TestPass@12345', role: 'parent' });
     await Parent.create({ name: 'Parent', user: user._id, email: 'sec-parent@test.local' });
     const token = await authAs(user);
     expect((await post('/api/reports', token).send({ student: 'x', subject: 'Quran' })).status).toBe(403);

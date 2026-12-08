@@ -108,25 +108,54 @@ function validateParents(rows) {
   const errors = [];
   const clean = [];
   const seen = new Set();
+  const fieldLimits = {
+    name: 120,
+    email: 254,
+    phone: 20,
+    relation: 60,
+    address: 300,
+    occupation: 120,
+  };
 
   for (const { rowNumber, values } of rows) {
     const payload = stripUnsafeFields({ ...values }, ['userId', 'role', 'password', 'isActive']);
     const email = cellText(payload.email).toLowerCase();
     const name = cellText(payload.name);
-    if (!name) errors.push(issue(rowNumber, 'name', 'Name is required'));
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push(issue(rowNumber, 'email', 'Valid email is required'));
-    if (seen.has(email)) errors.push(issue(rowNumber, 'email', 'Duplicate email in this file'));
-    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || seen.has(email)) continue;
+    const optionalFields = {
+      phone: cellText(payload.phone),
+      relation: cellText(payload.relation),
+      address: cellText(payload.address),
+      occupation: cellText(payload.occupation),
+    };
+    const rowErrors = [];
+    const emailIsValid = email.length <= fieldLimits.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+    if (!name) rowErrors.push(issue(rowNumber, 'name', 'Name is required'));
+    else if (name.length > fieldLimits.name) {
+      rowErrors.push(issue(rowNumber, 'name', `Name must be ${fieldLimits.name} characters or fewer`));
+    }
+    if (!emailIsValid) rowErrors.push(issue(rowNumber, 'email', 'Valid email up to 254 characters is required'));
+    else if (seen.has(email)) rowErrors.push(issue(rowNumber, 'email', 'Duplicate email in this file'));
+    for (const [field, value] of Object.entries(optionalFields)) {
+      if (value.length > fieldLimits[field]) {
+        rowErrors.push(issue(rowNumber, field, `${field} must be ${fieldLimits[field]} characters or fewer`));
+      }
+    }
+    if (rowErrors.length) {
+      errors.push(...rowErrors);
+      continue;
+    }
+
     seen.add(email);
     clean.push({
       rowNumber,
       data: {
         name,
         email,
-        phone: cellText(payload.phone) || undefined,
-        relation: cellText(payload.relation) || undefined,
-        address: cellText(payload.address) || undefined,
-        occupation: cellText(payload.occupation) || undefined,
+        phone: optionalFields.phone || undefined,
+        relation: optionalFields.relation || undefined,
+        address: optionalFields.address || undefined,
+        occupation: optionalFields.occupation || undefined,
       },
     });
   }

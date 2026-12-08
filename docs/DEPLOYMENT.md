@@ -2,6 +2,8 @@
 
 This project ships as a **Node/Express API** (`server/`) and a **Vite React SPA** (`client/`). Deploy them according to your infrastructure (single host, split web/API, containerized, or PaaS). The steps below reflect the actual implementation and scripts.
 
+For the selected two-project Vercel setup, see [Vercel Deployment](VERCEL_DEPLOYMENT.md) for exact project settings, Preview/Production isolation, and release checks.
+
 ## 1. Prerequisites
 - Node.js >= 20 on build/runtime hosts (as required)
 - Reachable MongoDB instance/cluster (`MONGO_URI`)
@@ -22,6 +24,9 @@ CORS_ORIGINS=https://your-frontend-domain.example
 RATE_LIMIT_WINDOW_MS=900000
 RATE_LIMIT_MAX=300
 AUTH_RATE_LIMIT_MAX=20
+UPSTASH_REDIS_REST_URL=<https Upstash Redis REST endpoint>
+UPSTASH_REDIS_REST_TOKEN=<server-only Upstash token>
+TRUST_PROXY_HOPS=1
 # Optional seed vars only if you intentionally seed this environment
 # SEED_ADMIN_EMAIL=...
 # SEED_ADMIN_PASSWORD='REPLACE_WITH_STRONG_PASSWORD'   # required, strong (12+ chars: upper/lower/digit/symbol); no default
@@ -32,9 +37,10 @@ AUTH_RATE_LIMIT_MAX=20
 
 Notes:
 - `server/src/config/env.js` loads `server/.env` regardless of the current working directory; shell/CI values override file values.
-- Production fails fast on a missing/placeholder `MONGO_URI`, a weak/placeholder `JWT_SECRET` (< 32 chars), or `CORS_ORIGINS=*`. Wildcard CORS is development-only; list production origins explicitly.
+- Production fails fast on a missing/placeholder `MONGO_URI`, a weak/placeholder `JWT_SECRET` (< 32 chars), non-exact/non-HTTPS `CORS_ORIGINS`, or missing Upstash Redis settings. Wildcard CORS is development-only; list production origins explicitly.
+- The production rate limiters require Upstash Redis REST credentials and fail closed if Redis is unavailable. Local development can omit the credentials and uses the in-memory limiter.
 - Set `JWT_SECRET` to a strong, unique value; never use the dev fallback.
-- There is no default Admin password: `SEED_ADMIN_PASSWORD` must be an explicit strong value when seeding. `SEED_DEMO_DATA` defaults to `false` in production; enabling it requires a strong `SEED_DEMO_PASSWORD`. Demo accounts are disabled by default and should not be deployed.
+- There is no default Admin password: `SEED_ADMIN_PASSWORD` must be an explicit strong value when seeding. New, changed, and reset account passwords require at least 12 characters, upper- and lowercase letters, a number, and a symbol; common passwords are rejected. `SEED_DEMO_DATA` defaults to `false` in production; enabling it requires a strong `SEED_DEMO_PASSWORD`. Demo accounts are disabled by default and should not be deployed.
 - Accounts are provisioned by an Admin only (no public signup/invitation tokens); temporary passwords force a change at first login and are delivered out-of-band. Email/SMS delivery is not implemented; external notifications are a manual future integration.
 
 ## 3. Install, test and build
@@ -93,7 +99,7 @@ Configure rewrites so all non-file routes resolve to `index.html` (client uses R
 
 ## 8. Operational considerations
 - **Secrets**: rotate `JWT_SECRET` carefully (invalidates existing tokens).
-- **Rate limits**: tune `RATE_LIMIT_*` for expected traffic; login limiter skips successful requests by design.
+- **Rate limits**: production general, login, and sensitive-action limits share atomic Redis state. Tune `RATE_LIMIT_*` for expected traffic; login limiter skips successful requests by design. Redis failures fail closed.
 - **Logging/monitoring**: capture stdout/stderr and platform logs; audit logs are stored in MongoDB (best-effort writes).
 - **Scaling**: app is stateless at API layer aside from DB; JWT auth supports horizontal scaling if all instances share config/secrets and DB.
 - **Data integrity**: historical records use snapshots; transfers update current student placement without rewriting history.
@@ -117,7 +123,7 @@ Configure rewrites so all non-file routes resolve to `index.html` (client uses R
 
 ## Advanced Module Configuration (production)
 
-Add the following to the injected server environment (`server/.env` is loaded but is not the only source; shell/CI values win). These variables are **not** in `server/.env.example` yet, so add them explicitly. No provider credentials are included in the repository.
+Add the following to the injected server environment (`server/.env` is loaded but is not the only source; shell/CI values win). These optional variables are listed as placeholders in `server/.env.example`. No provider credentials are included in the repository.
 
 ```env
 # Branding for ID cards/certificates
@@ -137,7 +143,7 @@ BACKUP_WEBHOOK_TOKEN=<server-only bearer token>
 ALLOW_RESTORE=false
 ```
 
-- **Reverse proxy / CORS / JWT**: terminate TLS at the proxy, forward `/api` to the Node process, keep `CORS_ORIGINS` as an explicit list of frontend origins (never `*` in production), serve the SPA with `index.html` fallback, and inject the same strong `JWT_SECRET` on every API instance. `app.js` trusts one proxy hop, so configure the proxy correctly.
+- **Reverse proxy / CORS / JWT**: terminate TLS at the proxy, forward `/api` to the Node process, keep `CORS_ORIGINS` as an explicit list of HTTPS frontend origins (never `*` in production), serve the SPA with `index.html` fallback, and inject the same strong `JWT_SECRET` on every API instance. `TRUST_PROXY_HOPS` defaults to one in production (zero for local direct development); verify it against the actual proxy chain.
 - **Jitsi**: only enable after a self-hosted Jitsi deployment is configured to accept HS256 JWTs with the same `JITSI_APP_ID`/`JITSI_API_SECRET` and a matching domain. Room names are random and server-stored; join URLs are returned with short-lived signed tokens only. Recording/livestreaming/transcription are disabled. Do not advertise live video until verified in the target environment.
 - **Backups**: the API only records outcomes. The webhook provider must POST-handle `{ action: 'backup'|'verify'|'restore', backupId, reason?/checksum? }` with the configured bearer token and return `{ ok: true, checksum?, sizeBytes? }` (15 s timeout). Keep `ALLOW_RESTORE=false` until an operator intentionally enables it; restore additionally requires a verified backup and exact `RESTORE` confirmation. There is no download endpoint. Failed/unconfigured backups return 502, not success.
 - **Sensitive rate limits**: `sensitiveLimiter` applies to promotion commit, certificate issue, backup create/verify/restore, import preview/commit and online-session join (`max(5, floor(RATE_LIMIT_MAX / 10))` per window). Tune `RATE_LIMIT_MAX`/`RATE_LIMIT_WINDOW_MS` for expected traffic; verify the limiter in a non-test environment because tests disable it.

@@ -8,11 +8,11 @@ import { StudentGuardian } from '../src/models/StudentGuardian.js';
 
 export const app = () => global.__app__;
 
-export async function createUser({ name, email, password = 'Test@12345', role = 'admin' }) {
+export async function createUser({ name, email, password = 'TestPass@12345', role = 'admin' }) {
   return User.create({ name, email, password, role });
 }
 
-export async function login(email, password = 'Test@12345') {
+export async function login(email, password = 'TestPass@12345') {
   const response = await request(app()).post('/api/auth/login').send({ email, password });
   if (response.status !== 200) {
     throw new Error(`Login failed for ${email}: ${JSON.stringify(response.body)}`);
@@ -20,7 +20,7 @@ export async function login(email, password = 'Test@12345') {
   return response.body.data.token;
 }
 
-export async function authAs(user, password = 'Test@12345') {
+export async function authAs(user, password = 'TestPass@12345') {
   return login(user.email, password);
 }
 

@@ -207,15 +207,15 @@ describe('Authorization regressions', () => {
     expect((await get('/api/auth/me', originalToken)).status).toBe(200);
 
     const changed = await post('/api/auth/change-password', originalToken).send({
-      currentPassword: 'Test@12345',
-      newPassword: 'Changed@123',
+      currentPassword: 'TestPass@12345',
+      newPassword: 'ChangedPass@12345',
     });
     expect(changed.status).toBe(200);
     expect((await get('/api/auth/me', originalToken)).status).toBe(401);
 
     const relogin = await post('/api/auth/login', null).send({
       email: user.email,
-      password: 'Changed@123',
+      password: 'ChangedPass@12345',
     });
     expect(relogin.status).toBe(200);
 
@@ -245,6 +245,8 @@ describe('Authorization regressions', () => {
           MONGO_URI: 'PASTE_YOUR_MONGODB_ATLAS_URI_HERE',
           JWT_SECRET: 'replace-with-a-long-random-secret-at-least-32-chars',
           CORS_ORIGINS: '*',
+          UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
+          UPSTASH_REDIS_REST_TOKEN: 'test-token',
         },
       },
     );
@@ -252,7 +254,69 @@ describe('Authorization regressions', () => {
     expect(result.status).not.toBe(0);
     const output = `${result.stdout || ''}${result.stderr || ''}`;
     expect(output).toContain('Invalid production environment configuration');
+    expect(output).toContain('CORS_ORIGINS cannot be *');
     expect(output).not.toContain('mongodb://');
+  });
+
+  it('requires distributed rate-limit credentials in production', () => {
+    const envUrl = new URL('../src/config/env.js', import.meta.url).href;
+    const serverDir = fileURLToPath(new URL('..', import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `import(${JSON.stringify(envUrl)})`],
+      {
+        cwd: serverDir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/madrasa',
+          JWT_SECRET: 'production-test-secret-with-at-least-32-chars',
+          CORS_ORIGINS: 'https://frontend.example.test',
+          UPSTASH_REDIS_REST_URL: '',
+          UPSTASH_REDIS_REST_TOKEN: '',
+        },
+      },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout || ''}${result.stderr || ''}`).toContain(
+      'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required in production',
+    );
+  });
+
+  it('allows only configured HTTPS origins in production CORS', () => {
+    const serverDir = fileURLToPath(new URL('..', import.meta.url));
+    const script = `
+      import request from 'supertest';
+      import { createApp } from './src/app.js';
+      const app = createApp();
+      const allowed = await request(app)
+        .options('/api/health')
+        .set('Origin', 'https://frontend.example.test')
+        .set('Access-Control-Request-Method', 'GET');
+      const denied = await request(app)
+        .options('/api/health')
+        .set('Origin', 'https://unlisted.example.test')
+        .set('Access-Control-Request-Method', 'GET');
+      console.log(JSON.stringify({ allowed: allowed.status, denied: denied.status }));
+    `;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: serverDir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        MONGO_URI: 'mongodb://127.0.0.1:27017/madrasa',
+        JWT_SECRET: 'production-test-secret-with-at-least-32-chars',
+        CORS_ORIGINS: 'https://frontend.example.test',
+        UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
+        UPSTASH_REDIS_REST_TOKEN: 'test-token',
+      },
+    });
+
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout.trim())).toEqual({ allowed: 204, denied: 403 });
   });
 
   it('supports notification read and mark-all-read endpoints', async () => {

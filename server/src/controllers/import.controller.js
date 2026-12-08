@@ -1,15 +1,17 @@
 import { ImportBatch } from '../models/ImportBatch.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { forbidden, notFound } from '../utils/apiError.js';
+import { forbidden, notFound, payloadTooLarge } from '../utils/apiError.js';
 import { getPagination, paginationMeta, sendSuccess } from '../utils/http.js';
 import { buildTemplateWorkbook, commitImport, previewImport } from '../services/import.service.js';
 import { recordAudit } from '../services/audit.service.js';
 import { streamExcel } from '../services/document.service.js';
 
+const MAX_PREVIEW_RESPONSE_BYTES = 4 * 1024 * 1024;
+
 export const preview = asyncHandler(async (req, res) => {
   if (req.user.role !== 'admin') throw forbidden();
   const result = await previewImport(req.body);
-  const batch = await ImportBatch.create({
+  const batch = new ImportBatch({
     type: req.body.type,
     fileName: req.body.fileName,
     uploadedBy: req.user._id,
@@ -18,14 +20,7 @@ export const preview = asyncHandler(async (req, res) => {
     summary: result.summary,
     expiresAt: new Date(Date.now() + 30 * 60 * 1000),
   });
-  await recordAudit({
-    req,
-    action: 'IMPORT_PREVIEWED',
-    resourceType: 'ImportBatch',
-    resourceId: batch._id,
-    details: { type: batch.type, fileName: batch.fileName, ...result.summary },
-  });
-  return sendSuccess(res, {
+  const responseData = {
     batchId: batch._id,
     type: batch.type,
     fileName: batch.fileName,
@@ -33,7 +28,19 @@ export const preview = asyncHandler(async (req, res) => {
     issues: result.errors,
     summary: result.summary,
     expiresAt: batch.expiresAt,
+  };
+  if (Buffer.byteLength(JSON.stringify({ success: true, data: responseData }), 'utf8') > MAX_PREVIEW_RESPONSE_BYTES) {
+    throw payloadTooLarge('Import preview is too large to return safely. Split the file into smaller batches.');
+  }
+  await batch.save();
+  await recordAudit({
+    req,
+    action: 'IMPORT_PREVIEWED',
+    resourceType: 'ImportBatch',
+    resourceId: batch._id,
+    details: { type: batch.type, fileName: batch.fileName, ...result.summary },
   });
+  return sendSuccess(res, responseData);
 });
 
 export const commit = asyncHandler(async (req, res) => {

@@ -79,7 +79,9 @@ describe('Onboarding and account security', () => {
         NODE_ENV: 'production',
         MONGO_URI: 'mongodb://127.0.0.1:27017/madrasa',
         JWT_SECRET: 'production-test-secret-with-at-least-32-chars',
-        CORS_ORIGINS: 'http://localhost:5173',
+        CORS_ORIGINS: 'https://frontend.example.test',
+        UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
+        UPSTASH_REDIS_REST_TOKEN: 'test-token',
         SEED_DEMO_DATA: 'false',
         SEED_ADMIN_PASSWORD: 'weak',
       },
@@ -103,7 +105,9 @@ describe('Onboarding and account security', () => {
         NODE_ENV: 'production',
         MONGO_URI: 'mongodb://127.0.0.1:27017/madrasa',
         JWT_SECRET: 'production-test-secret-with-at-least-32-chars',
-        CORS_ORIGINS: 'http://localhost:5173',
+        CORS_ORIGINS: 'https://frontend.example.test',
+        UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
+        UPSTASH_REDIS_REST_TOKEN: 'test-token',
         SEED_DEMO_DATA: demoValue,
       },
     });
@@ -254,7 +258,7 @@ describe('Onboarding and account security', () => {
     expect(weak.status).toBe(400);
 
     const reset = await post(`/api/users/${teacherUser._id}/reset-password`, adminToken)
-      .send({ password: 'ResetPass@123' });
+      .send({ password: 'ResetPassword@12345' });
     expect(reset.status).toBe(200);
     expect(reset.body.data.mustChangePassword).toBe(true);
     expect(reset.body.data.password).toBeUndefined();
@@ -262,13 +266,13 @@ describe('Onboarding and account security', () => {
 
     const login = await request(app())
       .post('/api/auth/login')
-      .send({ email: teacherUser.email, password: 'ResetPass@123' });
+      .send({ email: teacherUser.email, password: 'ResetPassword@12345' });
     expect(login.status).toBe(200);
     expect(login.body.data.user.mustChangePassword).toBe(true);
     expect((await get('/api/teachers', login.body.data.token)).status).toBe(403);
 
     const changed = await post('/api/auth/change-password', login.body.data.token).send({
-      currentPassword: 'ResetPass@123',
+      currentPassword: 'ResetPassword@12345',
       newPassword: FINAL_PASSWORD,
     });
     expect(changed.status).toBe(200);
@@ -312,7 +316,7 @@ describe('Onboarding and account security', () => {
       role: 'teacher',
       password: TEMP_PASSWORD,
     });
-    await post(`/api/users/${target._id}/reset-password`, adminToken).send({ password: 'History@123' });
+    await post(`/api/users/${target._id}/reset-password`, adminToken).send({ password: 'HistoryPass@12345' });
 
     const history = await get(`/api/users/${target._id}/audit`, adminToken);
     expect(history.status).toBe(200);

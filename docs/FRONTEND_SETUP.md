@@ -27,9 +27,9 @@ Build output: `client/dist/` (served as static assets in production).
 
 ## Environment / API Configuration
 - API base URL: `import.meta.env.VITE_API_URL || '/api'` (`client/src/api/client.js`)
-- Dev proxy: Vite proxies `/api` to `process.env.VITE_API_URL || 'http://localhost:5000'` (`client/vite.config.js`)
+- Dev proxy: Vite proxies `/api` to the origin from `VITE_API_URL` or `http://localhost:5000` (`client/vite.config.js`)
 - For local development with `npm run dev` (root or client), default proxy works without extra env vars if API runs on port 5000.
-- For deployed builds, set `VITE_API_URL` at build time to your API base (e.g. `https://api.example.com/api`).
+- For production builds, set `VITE_API_URL` at build time to an HTTPS API origin ending exactly in `/api` (e.g. `https://api.example.com/api`). The build rejects missing or malformed production values; credentials, query strings, and fragments are not allowed.
 
 ## Application Structure
 - `src/main.jsx`: mounts app with router, i18n/auth providers, toaster

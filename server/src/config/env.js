@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
+import { isStrongPassword } from '../utils/passwordPolicy.js';
 
 // Anchor the environment file to this module so `npm run dev`, `npm start`,
 // `npm run seed`, and direct `node server/src/...` invocations all load the
@@ -16,14 +17,6 @@ const toInt = (value, fallback) => {
 const isPlaceholder = (value) =>
   /PASTE_YOUR|replace-with|dev-only|change-me/i.test(value || '');
 
-const isStrongPassword = (value) =>
-  typeof value === 'string' &&
-  value.length >= 12 &&
-  /[a-z]/.test(value) &&
-  /[A-Z]/.test(value) &&
-  /\d/.test(value) &&
-  /[^A-Za-z0-9]/.test(value);
-
 const flagEnabled = (value, fallback) => {
   if (value === undefined || value === '') return fallback;
   return ['true', '1', 'yes', 'on'].includes(String(value).trim().toLowerCase());
@@ -38,6 +31,12 @@ const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+const redisRestUrl = process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
+const redisRestToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
+const defaultTrustProxyHops = process.env.VERCEL || isProduction ? 1 : 0;
+const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined
+  ? defaultTrustProxyHops
+  : Number(process.env.TRUST_PROXY_HOPS);
 
 if (isProduction) {
   const problems = [];
@@ -50,10 +49,41 @@ if (isProduction) {
   if (corsOrigins.includes('*')) {
     problems.push('CORS_ORIGINS cannot be * in production; list the allowed origins explicitly');
   }
+  if (corsOrigins.length === 0 || corsOrigins.some((origin) => {
+    try {
+      const parsed = new URL(origin);
+      return parsed.protocol !== 'https:' || parsed.origin !== origin;
+    } catch {
+      return true;
+    }
+  })) {
+    problems.push('CORS_ORIGINS must contain exact HTTPS origins in production');
+  }
+  if (!redisRestUrl || !redisRestToken) {
+    problems.push('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required in production');
+  } else {
+    try {
+      if (new URL(redisRestUrl).protocol !== 'https:') {
+        problems.push('UPSTASH_REDIS_REST_URL must use HTTPS');
+      }
+    } catch {
+      problems.push('UPSTASH_REDIS_REST_URL must be a valid HTTPS URL');
+    }
+  }
+  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1 || trustProxyHops > 5) {
+    problems.push('TRUST_PROXY_HOPS must be an integer between 1 and 5 in production');
+  }
   if (problems.length) {
     // Message contains no environment values.
     throw new Error(`Invalid production environment configuration: ${problems.join('; ')}`);
   }
+}
+
+if (Boolean(redisRestUrl) !== Boolean(redisRestToken)) {
+  throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be configured together');
+}
+if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
+  throw new Error('TRUST_PROXY_HOPS must be an integer between 0 and 5');
 }
 
 export const env = {
@@ -62,6 +92,7 @@ export const env = {
   isProduction,
   isStrongPassword,
   isPlaceholder,
+  trustProxyHops,
   port: toInt(process.env.PORT, 5000),
   host: process.env.HOST || '0.0.0.0',
   mongoUri,
@@ -77,6 +108,13 @@ export const env = {
     windowMs: toInt(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),
     max: toInt(process.env.RATE_LIMIT_MAX, 300),
     authMax: toInt(process.env.AUTH_RATE_LIMIT_MAX, 20),
+  },
+  redis: {
+    restUrl: redisRestUrl,
+    restToken: redisRestToken,
+    get configured() {
+      return Boolean(this.restUrl && this.restToken);
+    },
   },
   seed: {
     adminEmail: process.env.SEED_ADMIN_EMAIL || 'admin@madrasa.local',

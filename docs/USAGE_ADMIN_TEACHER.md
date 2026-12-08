@@ -5,7 +5,7 @@ This guide describes the implemented UI workflows (React client) and correspondi
 ## Login & first password change
 1. Open the web app (local dev: `http://localhost:5173`) at `/login`.
 2. Sign in with the email/password assigned by your administrator. Use the eye icon to show/hide the password and optionally check "Remember me on this device" (otherwise the session ends when the browser closes).
-3. If the account has a temporary password, you are sent to `/change-password` and must set a new password (8+ characters with a letter and a number) before any dashboard is accessible. Otherwise you are redirected to `/admin`, `/teacher`, or `/parent`.
+3. If the account has a temporary password, you are sent to `/change-password` and must set a new password (12+ characters with upper- and lowercase letters, a number, and a symbol; common passwords are rejected) before any dashboard is accessible. Otherwise you are redirected to `/admin`, `/teacher`, or `/parent`.
 4. You can change your password at any time from the key icon in the top bar. Signing out invalidates all active sessions for that account.
 
 Invalid credentials, network failures and deactivated accounts are shown inline on the login form. The page states: "Don't have an account? Please contact your Madrasa administrator."

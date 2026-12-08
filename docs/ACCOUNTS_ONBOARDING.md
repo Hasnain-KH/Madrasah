@@ -54,7 +54,7 @@ Login page behaviour:
 Flow:
 1. User signs in at `/login` with their Admin-assigned credentials.
 2. If `user.mustChangePassword` is true, the app navigates to `/change-password` instead of the role dashboard.
-3. The user enters the current (temporary) password, a new password (8+ characters, letter + number) and confirmation.
+3. The user enters the current (temporary) password, a new password (at least 12 characters with uppercase and lowercase letters, a number, and a symbol; common passwords are rejected) and confirmation.
 4. On success the server clears `mustChangePassword`, invalidates the old token, returns a fresh token, and the app navigates to `/admin`, `/teacher` or `/parent`.
 
 Directly visiting a dashboard with a temporary password redirects back to `/change-password`; the same rule is enforced server-side, so bypassing the UI is not possible.

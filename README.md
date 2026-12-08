@@ -92,9 +92,12 @@ npm run dev:client
 
 ### 5) Build and test
 ```bash
+# PowerShell: use the API origin for the deployment being built.
+$env:VITE_API_URL="https://api.example.org/api"
 npm run build
 npm test
 ```
+Production builds require `VITE_API_URL` to be an HTTPS API origin ending in `/api`.
 
 ## Accounts & Onboarding (at a glance)
 
@@ -130,6 +133,7 @@ Emails are fixed/defaulted in code; passwords are intentionally not reproduced h
 - [Frontend Setup Guide](docs/FRONTEND_SETUP.md)
 - [Testing Guide](docs/TESTING.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)
+- [Vercel Deployment](docs/VERCEL_DEPLOYMENT.md)
 - [Admin & Teacher Usage Guide](docs/USAGE_ADMIN_TEACHER.md)
 - [Parent Portal Usage Guide](docs/USAGE_PARENT.md)
 - [Advanced Modules](docs/ADVANCED_MODULES.md)
@@ -145,7 +149,7 @@ Emails are fixed/defaulted in code; passwords are intentionally not reproduced h
 - **Backup provider is not configured by default**: only `BACKUP_PROVIDER=webhook` plus URL/token enables provider calls; otherwise a backup records a failed outcome (502). Verify needs a succeeded backup; restore needs a verified backup, `ALLOW_RESTORE=true` and exact `RESTORE` confirmation. No backup download endpoint or bundled provider credentials exist.
 - **SMTP/SMS delivery is not implemented**: all advanced notifications are in-app only; no external email/SMS provider is included.
 - **Live Atlas/provider validation is not performed here**: prior test runs used an ephemeral in-memory MongoDB; real MongoDB connectivity, Jitsi meetings and webhook backups must be validated in the target environment.
-- **Advanced suites status**: `server/tests/advanced-authorization.test.js`, `advanced-workflows.test.js` and `advanced-calculations.test.js` exist and pass. Latest complete run: `npm test` — 12 suites / 71 tests passed. `npm run build -w client` passed with only the non-fatal Vite chunk-size warning. No lint script is configured. No deploy, push or commit was performed.
+- **Latest local verification**: `npm test` — 17 suites / 89 tests passed. The Vite production bundle also built successfully in memory with a configured API URL; existing `client/dist` files were left untouched. This does not verify live MongoDB, Redis, Cloudinary, Jitsi, backup providers, or Vercel deployment. No lint script is configured.
 
 ## License
 Internal/project use unless otherwise specified.

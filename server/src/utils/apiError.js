@@ -9,6 +9,7 @@ export class ApiError extends Error {
 }
 
 export const badRequest = (message, details) => new ApiError(400, message, details);
+export const payloadTooLarge = (message = 'Request payload is too large') => new ApiError(413, message);
 export const unauthorized = (message = 'Authentication required') => new ApiError(401, message);
 export const forbidden = (message = 'You do not have permission to perform this action') =>
   new ApiError(403, message);

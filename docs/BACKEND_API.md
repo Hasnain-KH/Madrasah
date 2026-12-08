@@ -30,7 +30,7 @@ Validation errors (Zod) return `400` with `error.details` entries like `{ field,
 | POST | `/auth/change-password` | Yes | `{ currentPassword, newPassword }` → `{ message, token, user }`. Clears `mustChangePassword`, increments `tokenVersion`, and returns a fresh JWT so the session continues. |
 | POST | `/auth/logout` | Yes | Server-side logout: increments `tokenVersion`, invalidating all JWTs issued before it. Client also clears stored session. |
 
-JWT payload is `{ sub, role, pwd, ver }`. `protect` checks the password timestamp and token version against the user, rejects inactive users, and blocks every route except `/auth/me`, `/auth/change-password` and `/auth/logout` while `mustChangePassword` is true (`403 Password change required before continuing`). Password policy: 8+ characters with at least one letter and one number.
+JWT payload is `{ sub, role, pwd, ver }`. `protect` checks the password timestamp and token version against the user, rejects inactive users, and blocks every route except `/auth/me`, `/auth/change-password` and `/auth/logout` while `mustChangePassword` is true (`403 Password change required before continuing`). New, reset, and changed passwords must be at least 12 characters with uppercase and lowercase letters, a number, and a symbol; a small common-password denylist is also applied.
 
 ### Users (`/users`, admin only)
 | Method | Path | Auth | Description |

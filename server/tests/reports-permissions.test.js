@@ -67,7 +67,7 @@ describe('Daily reports and permission workflow', () => {
     const { Parent } = await import('../src/models/Parent.js');
     const { User } = await import('../src/models/User.js');
     const { StudentGuardian } = await import('../src/models/StudentGuardian.js');
-    const parentUser = await User.create({ name: 'Parent', email: 'perm-parent@test.local', password: 'Test@12345', role: 'parent' });
+    const parentUser = await User.create({ name: 'Parent', email: 'perm-parent@test.local', password: 'TestPass@12345', role: 'parent' });
     const parent = await Parent.create({ name: 'Parent', user: parentUser._id, email: 'perm-parent@test.local' });
     await StudentGuardian.create({ parent: parent._id, student: student._id });
     const parentToken = await authAs(parentUser);

@@ -4,7 +4,7 @@ import { app, createUser, authAs, get, post } from './helpers.js';
 describe('Authentication', () => {
   it('logs in with valid credentials and returns a JWT', async () => {
     const admin = await createUser({ name: 'Admin One', email: 'admin1@test.local', role: 'admin' });
-    const response = await post('/api/auth/login', null).send({ email: admin.email, password: 'Test@12345' });
+    const response = await post('/api/auth/login', null).send({ email: admin.email, password: 'TestPass@12345' });
 
     expect(response.status).toBe(200);
     expect(response.body.data.token).toEqual(expect.any(String));
@@ -17,6 +17,21 @@ describe('Authentication', () => {
       .post('/api/auth/login')
       .send({ email: 'nobody@test.local', password: 'Wrong@123' });
     expect(response.status).toBe(401);
+  });
+
+  it('keeps existing accounts with older passwords able to sign in', async () => {
+    const legacyUser = await createUser({
+      name: 'Legacy Account',
+      email: 'legacy-account@test.local',
+      password: 'Legacy123',
+    });
+
+    const response = await post('/api/auth/login', null).send({
+      email: legacyUser.email,
+      password: 'Legacy123',
+    });
+
+    expect(response.status).toBe(200);
   });
 
   it('rejects requests without a token', async () => {
@@ -36,13 +51,13 @@ describe('Authentication', () => {
     const admin = await createUser({ name: 'Admin Three', email: 'admin3@test.local', role: 'admin' });
     const token = await authAs(admin);
     const response = await post('/api/auth/change-password', token).send({
-      currentPassword: 'Test@12345',
-      newPassword: 'NewPass@123',
+      currentPassword: 'TestPass@12345',
+      newPassword: 'NewPassword@12345',
     });
     expect(response.status).toBe(200);
     const relogin = await request(app())
       .post('/api/auth/login')
-      .send({ email: admin.email, password: 'NewPass@123' });
+      .send({ email: admin.email, password: 'NewPassword@12345' });
     expect(relogin.status).toBe(200);
   });
 
