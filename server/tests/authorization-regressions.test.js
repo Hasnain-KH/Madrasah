@@ -104,6 +104,63 @@ async function scopedFixture() {
 }
 
 describe('Authorization regressions', () => {
+  it('isolates test configuration from externally supplied service settings', () => {
+    const envUrl = new URL('../src/config/env.js', import.meta.url).href;
+    const serverDir = fileURLToPath(new URL('..', import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import(${JSON.stringify(envUrl)}).then(({ env }) => console.log(JSON.stringify({
+          isTest: env.isTest,
+          mongoConfigured: Boolean(env.mongoUri),
+          redisConfigured: env.redis.configured,
+          redisPrefix: env.redis.keyPrefix,
+          cloudinaryConfigured: env.cloudinary.configured,
+          jitsiConfigured: env.jitsi.configured,
+          backupConfigured: env.backup.configured,
+          restoreEnabled: env.backup.restoreEnabled,
+        })))`,
+      ],
+      {
+        cwd: serverDir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          MONGO_URI: 'mongodb://198.51.100.10:27017/production',
+          JWT_SECRET: 'not-a-real-production-secret',
+          UPSTASH_REDIS_REST_URL: 'https://redis.example.invalid',
+          UPSTASH_REDIS_REST_TOKEN: 'not-a-real-token',
+          REDIS_KEY_PREFIX: 'madrasah:production',
+          CLOUDINARY_CLOUD_NAME: 'not-a-real-cloud',
+          CLOUDINARY_API_KEY: 'not-a-real-key',
+          CLOUDINARY_API_SECRET: 'not-a-real-secret',
+          JITSI_DOMAIN: 'jitsi.example.invalid',
+          JITSI_APP_ID: 'not-a-real-app',
+          JITSI_API_SECRET: 'not-a-real-secret',
+          BACKUP_PROVIDER: 'webhook',
+          BACKUP_WEBHOOK_URL: 'https://backup.example.invalid',
+          BACKUP_WEBHOOK_TOKEN: 'not-a-real-token',
+          ALLOW_RESTORE: 'true',
+        },
+      },
+    );
+
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout.trim())).toEqual({
+      isTest: true,
+      mongoConfigured: false,
+      redisConfigured: false,
+      redisPrefix: 'madrasah:test',
+      cloudinaryConfigured: false,
+      jitsiConfigured: false,
+      backupConfigured: false,
+      restoreEnabled: false,
+    });
+  });
+
   it('prevents ?student= from widening list scope for teachers and parents', async () => {
     const { t1Token, parentToken, student1, student2 } = await scopedFixture();
     const paths = [
@@ -247,6 +304,7 @@ describe('Authorization regressions', () => {
           CORS_ORIGINS: '*',
           UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
           UPSTASH_REDIS_REST_TOKEN: 'test-token',
+          REDIS_KEY_PREFIX: 'madrasah:test',
         },
       },
     );
@@ -275,6 +333,7 @@ describe('Authorization regressions', () => {
           CORS_ORIGINS: 'https://frontend.example.test',
           UPSTASH_REDIS_REST_URL: '',
           UPSTASH_REDIS_REST_TOKEN: '',
+          REDIS_KEY_PREFIX: 'madrasah:test',
         },
       },
     );
@@ -312,11 +371,67 @@ describe('Authorization regressions', () => {
         CORS_ORIGINS: 'https://frontend.example.test',
         UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
         UPSTASH_REDIS_REST_TOKEN: 'test-token',
+        REDIS_KEY_PREFIX: 'madrasah:test',
       },
     });
 
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout.trim())).toEqual({ allowed: 204, denied: 403 });
+  });
+
+  it('requires a Redis key namespace in production', () => {
+    const envUrl = new URL('../src/config/env.js', import.meta.url).href;
+    const serverDir = fileURLToPath(new URL('..', import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `import(${JSON.stringify(envUrl)})`],
+      {
+        cwd: serverDir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/madrasa',
+          JWT_SECRET: 'production-test-secret-with-at-least-32-chars',
+          CORS_ORIGINS: 'https://frontend.example.test',
+          UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
+          UPSTASH_REDIS_REST_TOKEN: 'test-token',
+          REDIS_KEY_PREFIX: '',
+        },
+      },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout || ''}${result.stderr || ''}`).toContain('REDIS_KEY_PREFIX is required in production');
+  });
+
+  it('requires the Preview namespace in Vercel Preview', () => {
+    const envUrl = new URL('../src/config/env.js', import.meta.url).href;
+    const serverDir = fileURLToPath(new URL('..', import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      ['--input-type=module', '-e', `import(${JSON.stringify(envUrl)})`],
+      {
+        cwd: serverDir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          VERCEL_ENV: 'preview',
+          MONGO_URI: 'mongodb://127.0.0.1:27017/madrasa',
+          JWT_SECRET: 'production-test-secret-with-at-least-32-chars',
+          CORS_ORIGINS: 'https://frontend.example.test',
+          UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
+          UPSTASH_REDIS_REST_TOKEN: 'test-token',
+          REDIS_KEY_PREFIX: 'madrasah:production',
+        },
+      },
+    );
+
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout || ''}${result.stderr || ''}`).toContain(
+      'REDIS_KEY_PREFIX must be madrasah:preview for Vercel Preview deployments',
+    );
   });
 
   it('supports notification read and mark-all-read endpoints', async () => {

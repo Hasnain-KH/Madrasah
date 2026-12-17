@@ -3,10 +3,11 @@ import { env } from '../config/env.js';
 import { UpstashRateLimitStore } from './rateLimitStore.js';
 
 function createStore(prefix) {
-  if (!env.redis.configured) return undefined;
+  if (env.isTest || !env.redis.configured) return undefined;
   return new UpstashRateLimitStore({
     url: env.redis.restUrl,
     token: env.redis.restToken,
+    keyPrefix: env.redis.keyPrefix,
     prefix,
   });
 }

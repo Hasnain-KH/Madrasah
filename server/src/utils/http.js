@@ -61,7 +61,7 @@ export function buildDateFilter(query) {
     if (query.from) filter.$gte = new Date(query.from);
     if (query.to) {
       const to = new Date(query.to);
-      if (!Number.isNaN(to.getTime())) to.setHours(23, 59, 59, 999);
+      if (!Number.isNaN(to.getTime())) to.setUTCHours(23, 59, 59, 999);
       filter.$lte = to;
     }
     return Object.keys(filter).length ? filter : undefined;

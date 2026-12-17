@@ -4,7 +4,7 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
-  Badge, Card, DataTable, ErrorState, Field, Modal, ModalFooter, PageHeader, Pagination,
+  ActionMenu, ActionMenuItem, Badge, Card, DataTable, ErrorState, Field, Modal, ModalFooter, PageHeader, Pagination,
   PromptDialog, StatCard, TextRow, Toolbar,
 } from '../components/Ui.jsx';
 import notify, { messageOf } from '../utils/feedback.js';
@@ -100,29 +100,31 @@ export default function DailyReports() {
     }
   };
 
-  const rowActions = (row) => (
-    <div className="flex flex-wrap gap-1.5">
-      <button type="button" className="btn-secondary btn-sm" onClick={() => setDetail(row)}>
-        <Eye className="h-3.5 w-3.5" /> {t('view')}
-      </button>
-      {role === 'admin' && ['submitted', 'correction_requested'].includes(row.status) && (
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          disabled={Boolean(reviewingId)}
-          onClick={() => review(row)}
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
+  const rowActions = (row) => {
+    const actions = [
+      <ActionMenuItem key="view" onClick={() => setDetail(row)}>
+        <Eye className="h-4 w-4" /> {t('view')}
+      </ActionMenuItem>,
+    ];
+    if (role === 'admin' && ['submitted', 'correction_requested'].includes(row.status)) {
+      actions.push(
+        <ActionMenuItem key="review" disabled={Boolean(reviewingId)} onClick={() => review(row)}>
+          <CheckCircle2 className="h-4 w-4" />
           {reviewingId === row._id ? t('loading') : t('review')}
-        </button>
-      )}
-      {role === 'teacher' && ['submitted', 'reviewed'].includes(row.status) && (
-        <button type="button" className="btn-secondary btn-sm" onClick={() => setCorrection(row)}>
-          <Pencil className="h-3.5 w-3.5" /> {t('requestCorrection')}
-        </button>
-      )}
-    </div>
-  );
+        </ActionMenuItem>,
+      );
+    }
+    if (role === 'teacher' && ['submitted', 'reviewed'].includes(row.status)) {
+      actions.push(
+        <ActionMenuItem key="correction" onClick={() => setCorrection(row)}>
+          <Pencil className="h-4 w-4" /> {t('requestCorrection')}
+        </ActionMenuItem>,
+      );
+    }
+    return actions.length > 1
+      ? <ActionMenu label={t('actions')}>{actions}</ActionMenu>
+      : actions[0];
+  };
 
   const columns = [
     {

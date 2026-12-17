@@ -8,7 +8,7 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
-  Badge, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Field,
+  ActionMenu, ActionMenuItem, Badge, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Field,
   InlineNote, Modal, ModalFooter, PageHeader, Pagination, Spinner, Toolbar,
 } from '../components/Ui.jsx';
 
@@ -199,30 +199,25 @@ export default function Users() {
       key: 'actions',
       header: t('actions'),
       render: (row) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(row)}>
-            <Pencil className="h-3.5 w-3.5" />{t('edit')}
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={() => { setResetForm(emptyReset); setModal({ type: 'reset', row }); }}
-          >
-            <KeyRound className="h-3.5 w-3.5" />{t('resetPassword')}
-          </button>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => openHistory(row)}>
-            <History className="h-3.5 w-3.5" />{t('viewHistory')}
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
+        <ActionMenu label={t('actions')}>
+          <ActionMenuItem onClick={() => openEdit(row)}>
+            <Pencil className="h-4 w-4" /> {t('edit')}
+          </ActionMenuItem>
+          <ActionMenuItem onClick={() => { setResetForm(emptyReset); setModal({ type: 'reset', row }); }}>
+            <KeyRound className="h-4 w-4" /> {t('resetPassword')}
+          </ActionMenuItem>
+          <ActionMenuItem onClick={() => openHistory(row)}>
+            <History className="h-4 w-4" /> {t('viewHistory')}
+          </ActionMenuItem>
+          <ActionMenuItem
             disabled={String(row._id) === String(currentUser?._id)}
             onClick={() => toggleActive(row)}
+            tone={row.isActive ? 'danger' : 'default'}
           >
-            {row.isActive ? <CircleX className="h-3.5 w-3.5" /> : <CircleCheck className="h-3.5 w-3.5" />}
+            {row.isActive ? <CircleX className="h-4 w-4" /> : <CircleCheck className="h-4 w-4" />}
             {row.isActive ? t('deactivate') : t('activate')}
-          </button>
-        </div>
+          </ActionMenuItem>
+        </ActionMenu>
       ),
     },
   ];

@@ -10,6 +10,7 @@ import {
   patch,
   post,
 } from './helpers.js';
+import { buildDateFilter } from '../src/utils/http.js';
 
 function utcDay(offset = 0) {
   const now = new Date();
@@ -108,6 +109,14 @@ function sessionPayload(title, f, overrides = {}) {
 }
 
 describe('Advanced calculations and join rules', () => {
+  it('uses UTC end-of-day boundaries for date-only report ranges', () => {
+    const date = utcDay();
+    const filter = buildDateFilter({ from: date, to: date });
+
+    expect(filter.$gte.toISOString()).toBe(`${date}T00:00:00.000Z`);
+    expect(filter.$lte.toISOString()).toBe(`${date}T23:59:59.999Z`);
+  });
+
   it('computes absence follow-up from real attendance records and enforces row-level access', async () => {
     const f = await calculationFixture('CALC1');
     const today = utcDay(0);

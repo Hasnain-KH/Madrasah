@@ -7,7 +7,7 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
-  Alert, Badge, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, InlineNote,
+  ActionMenu, ActionMenuItem, Alert, Badge, Card, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, InlineNote,
   Modal, ModalFooter, PageHeader, Pagination, PromptDialog, SectionHeader, Spinner,
   Tabs, TextRow, Toolbar,
 } from '../components/Ui.jsx';
@@ -474,29 +474,35 @@ export default function OnlineClasses() {
     },
     {
       key: 'actions', header: t('actions'),
-      render: (row) => (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary btn-sm" onClick={() => openDetail(row)}>
-            <Eye className="h-3.5 w-3.5" /> {t('view')}
-          </button>
-          {canManage && row.status === 'scheduled' && (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(row)}>
-              <Pencil className="h-3.5 w-3.5" /> {t('edit')}
-            </button>
-          )}
-          {canJoin && ['scheduled', 'live'].includes(row.status) && (
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
+      render: (row) => {
+        const actions = [
+          <ActionMenuItem key="view" onClick={() => openDetail(row)}>
+            <Eye className="h-4 w-4" /> {t('view')}
+          </ActionMenuItem>,
+        ];
+        if (canManage && row.status === 'scheduled') {
+          actions.push(
+            <ActionMenuItem key="edit" onClick={() => openEdit(row)}>
+              <Pencil className="h-4 w-4" /> {t('edit')}
+            </ActionMenuItem>,
+          );
+        }
+        if (canJoin && ['scheduled', 'live'].includes(row.status)) {
+          actions.push(
+            <ActionMenuItem
+              key="join"
               disabled={!canJoinSession(row) || joiningId === row._id || (role === 'parent' && !joinStudent)}
               title={!canJoinSession(row) ? t('configurationRequired') : undefined}
               onClick={() => requestJoin(row)}
             >
-              <LogIn className={`h-3.5 w-3.5 ${joiningId === row._id ? 'animate-pulse' : ''}`} /> {t('joinClass')}
-            </button>
-          )}
-        </div>
-      ),
+              <LogIn className={`h-4 w-4 ${joiningId === row._id ? 'animate-pulse' : ''}`} /> {t('joinClass')}
+            </ActionMenuItem>,
+          );
+        }
+        return actions.length > 1
+          ? <ActionMenu label={t('actions')}>{actions}</ActionMenu>
+          : actions[0];
+      },
     },
   ];
 

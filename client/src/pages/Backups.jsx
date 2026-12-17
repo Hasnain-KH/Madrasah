@@ -4,7 +4,7 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
-  Alert, Badge, Card, ConfirmDialog, DataTable, ErrorState, Field, InlineNote,
+  ActionMenu, ActionMenuItem, Alert, Badge, Card, ConfirmDialog, DataTable, ErrorState, Field, InlineNote,
   Modal, ModalFooter, PageHeader, Pagination, SectionHeader, TextRow, Toolbar,
 } from '../components/Ui.jsx';
 import notify, { messageOf } from '../utils/feedback.js';
@@ -180,31 +180,29 @@ export default function Backups() {
     {
       key: 'actions', header: t('actions'),
       render: (row) => (
-        <div className="flex flex-wrap gap-2">
+        <ActionMenu label={t('actions')}>
           {row.status === 'succeeded' && (
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
+            <ActionMenuItem
               disabled={Boolean(busyId) || !config?.configured}
               title={!config?.configured ? t('backupRunUnavailable') : undefined}
               onClick={() => verify(row)}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${busyId === row._id ? 'animate-spin' : ''}`} /> {t('verify')}
-            </button>
+              <RefreshCw className={`h-4 w-4 ${busyId === row._id ? 'animate-spin' : ''}`} /> {t('verify')}
+            </ActionMenuItem>
           )}
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
+          <ActionMenuItem
             disabled={!canRestore(row) || busy}
             title={!config?.configured || !config?.restoreEnabled
               ? t('restoreDisabledHint')
               : row?.status !== 'verified' ? t('verifiedBackupRequired') : undefined}
             onClick={() => openRestore(row)}
           >
-            <RotateCcw className="h-3.5 w-3.5" /> {t('restore')}
-          </button>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setDetail(row)}>{t('view')}</button>
-        </div>
+            <RotateCcw className="h-4 w-4" /> {t('restore')}
+          </ActionMenuItem>
+          <ActionMenuItem onClick={() => setDetail(row)}>
+            <Database className="h-4 w-4" /> {t('view')}
+          </ActionMenuItem>
+        </ActionMenu>
       ),
     },
   ];

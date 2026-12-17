@@ -53,6 +53,7 @@ Set these for both Preview and Production, with different database URIs and JWT 
 | `JWT_EXPIRES` | Optional; defaults to seven days. |
 | `PORT`, `HOST` | Optional for Vercel's Express listener integration. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Required; HTTPS Upstash Redis REST endpoint and bearer token. Shared state is used by general, authentication, and sensitive-action limiters. Requests fail closed (5xx) if Redis is unavailable; production does not fall back to per-instance memory. |
+| `REDIS_KEY_PREFIX` | Required; use `madrasah:preview` in Preview and `madrasah:production` in Production. Runtime validation checks the value against Vercel's deployment environment. Each limiter uses a separate `ratelimit:api`, `ratelimit:auth`, or `ratelimit:sensitive` sub-namespace. Do not reuse the SchoolFlow prefix. |
 | `TRUST_PROXY_HOPS` | Optional; defaults to `1` in Production. Keep `1` for Vercel's trusted proxy hop; validate client IPs in Preview before changing it. |
 | `RATE_LIMIT_WINDOW_MS`, `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | Optional tuning of the shared limits. |
 
@@ -78,7 +79,7 @@ Feature-specific backend settings are optional, but set all values in each group
 
 ## Admin bootstrap
 
-There is no public signup. Run the existing seed command once from a trusted operator environment or controlled CI job, with `NODE_ENV=production`, `MONGO_URI` pointing only to the intended isolated database, the required production settings (`JWT_SECRET`, exact HTTPS `CORS_ORIGINS`, Upstash REST URL/token), and a strong `SEED_ADMIN_PASSWORD` supplied through a secret manager. The seed process does not call Redis; the variables are required because production configuration is validated at startup.
+There is no public signup. Run the existing seed command once from a trusted operator environment or controlled CI job, with `NODE_ENV=production`, `MONGO_URI` pointing only to the intended isolated database, the required production settings (`JWT_SECRET`, exact HTTPS `CORS_ORIGINS`, Upstash REST URL/token, and `REDIS_KEY_PREFIX=madrasah:production`), and a strong `SEED_ADMIN_PASSWORD` supplied through a secret manager. The seed process does not call Redis; the variables are required because production configuration is validated at startup.
 
 ```text
 npm run seed -w server
@@ -107,6 +108,7 @@ Use stable Preview frontend/backend aliases where possible. CORS is exact-origin
 - The Express API is bundled as one Function. Vercel's standard uncompressed Function bundle limit is 250 MB. `sharp` is a native dependency; confirm the Linux-compatible binary and final bundle size in Vercel's build output. No Vercel bundle build has been performed as part of this repository change.
 - Functions have finite execution duration and cold starts. Mongo connection establishment can take up to the configured server-selection timeout. Import duplicate checks/commits make sequential database calls; split large imports if they approach the deployment's duration limit. Do not raise file or row limits to work around a timeout.
 - Production uses atomic fixed-window counters in Upstash Redis for the existing general, authentication, and sensitive-action limiters. Redis requests have a short timeout and fail closed (the request returns a server error) if the provider is unavailable; there is no production in-memory fallback. Local development may omit the Upstash variables and uses the default in-memory store.
+- When reusing a Redis database across applications or environments, set a unique `REDIS_KEY_PREFIX` (`madrasah:preview` or `madrasah:production`). The code only reads/writes keys below that prefix and the limiter-specific suffix; it never flushes the database or touches other namespaces.
 - `TRUST_PROXY_HOPS` defaults to one in production and zero for local direct development. Vercel's immediate proxy is trusted for client-IP extraction; do not raise this setting without verifying the actual proxy chain.
 
 Vercel documents current platform-specific [Function limits](https://vercel.com/docs/functions/limitations) and the [Express integration](https://vercel.com/docs/frameworks/backend/express). Recheck plan-specific limits before Production.
@@ -117,6 +119,7 @@ Vercel documents current platform-specific [Function limits](https://vercel.com/
 - [ ] Atlas network access is restricted to the approved Vercel egress path; no open-to-all-IP rule is used.
 - [ ] `NODE_ENV`, `MONGO_URI`, `JWT_SECRET`, `CORS_ORIGINS`, and `TRUST_PROXY_HOPS=1` are verified in the Production backend project.
 - [ ] Production backend has valid HTTPS `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`; shared rate limiting has been tested and Redis outage behavior is understood.
+- [ ] `REDIS_KEY_PREFIX=madrasah:production` is set in Production and is distinct from Preview and SchoolFlow namespaces.
 - [ ] Frontend `VITE_API_URL` points to the Production API origin and ends in `/api`; frontend CORS origin matches exactly.
 - [ ] Admin bootstrap was deliberate and successful; no demo users or default credentials remain.
 - [ ] Backup provider, schedule, retention, alerting, and restore procedure are operational and tested before real records are entered. Keep `ALLOW_RESTORE=false` except during an approved restore.

@@ -3,6 +3,7 @@ import {
   isValidElement,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -15,8 +16,10 @@ import {
   Inbox,
   Info,
   Loader2,
+  MoreVertical,
   X,
 } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../context/I18nContext.jsx';
 
 export function Card({ children, className = '', ...props }) {
@@ -182,7 +185,9 @@ export function ModalFooter({ children, className = '' }) {
 export function Modal({ open, onClose, title, description, children, wide = false }) {
   const { t } = useI18n();
   const dialogRef = useRef(null);
+  const onCloseRef = useRef(onClose);
   const titleId = useId();
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -201,7 +206,7 @@ export function Modal({ open, onClose, title, description, children, wide = fals
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
         event.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -224,7 +229,7 @@ export function Modal({ open, onClose, title, description, children, wide = fals
       document.body.style.overflow = previousOverflow;
       previousFocus?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (
@@ -407,6 +412,133 @@ export function Toolbar({ children }) {
   return <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-3 sm:gap-3 sm:p-4">{children}</div>;
 }
 
+export function ActionMenu({ label, children }) {
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ top: 0, left: 0 });
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
+  const menuId = useId();
+
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const positionMenu = () => {
+      const trigger = triggerRef.current?.getBoundingClientRect();
+      const menu = menuRef.current;
+      if (!trigger || !menu) return;
+
+      const { width, height } = menu.getBoundingClientRect();
+      const rtl = document.documentElement.dir === 'rtl';
+      const preferredLeft = rtl ? trigger.left : trigger.right - width;
+      const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - width - 8));
+      const below = trigger.bottom + height + 8 <= window.innerHeight;
+      const top = below
+        ? trigger.bottom + 6
+        : Math.max(8, trigger.top - height - 6);
+      setPosition({ top, left });
+    };
+
+    positionMenu();
+    menuRef.current?.querySelector('[role="menuitem"]')?.focus();
+    window.addEventListener('resize', positionMenu);
+    window.addEventListener('scroll', positionMenu, true);
+
+    const onPointerDown = (event) => {
+      if (!menuRef.current?.contains(event.target) && !triggerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const onFocusIn = (event) => {
+      if (!menuRef.current?.contains(event.target) && !triggerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event) => {
+      const items = Array.from(menuRef.current?.querySelectorAll('[role="menuitem"]:not(:disabled)') || []);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (!items.length) return;
+      const currentIndex = items.indexOf(document.activeElement);
+      if (currentIndex === -1) return;
+      let nextIndex;
+      if (event.key === 'ArrowDown') nextIndex = (currentIndex + 1) % items.length;
+      else if (event.key === 'ArrowUp') nextIndex = (currentIndex - 1 + items.length) % items.length;
+      else if (event.key === 'Home') nextIndex = 0;
+      else if (event.key === 'End') nextIndex = items.length - 1;
+      else return;
+      event.preventDefault();
+      items[nextIndex]?.focus();
+    };
+
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', positionMenu);
+      window.removeEventListener('scroll', positionMenu, true);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div className="inline-flex">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="btn-icon"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        title={label}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <MoreVertical className="h-4 w-4" aria-hidden="true" />
+      </button>
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={label}
+          className="action-menu-popup"
+          style={{ top: position.top, left: position.left }}
+          onClick={() => setOpen(false)}
+        >
+          {children}
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
+
+export function ActionMenuItem({
+  children,
+  onClick,
+  disabled = false,
+  title,
+  tone = 'default',
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={`action-menu-item ${tone === 'danger' ? 'action-menu-item-danger' : ''}`}
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function TextRow({ label, value }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line py-2.5 last:border-0">
@@ -462,7 +594,51 @@ export function ConfirmDialog({
   busy = false,
 }) {
   const { t } = useI18n();
+  const onCloseRef = useRef(onClose);
+  const onConfirmRef = useRef(onConfirm);
   const isDanger = tone === 'danger';
+  onCloseRef.current = onClose;
+  onConfirmRef.current = onConfirm;
+
+  useEffect(() => {
+    const swal = typeof window !== 'undefined' ? window.Swal : null;
+    if (!open || !swal) return undefined;
+
+    let closedByParent = false;
+    const warning = isDanger && !reversible ? `${t('cannotUndo')}\n\n` : '';
+    const record = recordName ? `\n\n${t('selectedRecord')}: ${recordName}` : '';
+    swal.fire({
+      title: title || t('confirmAction'),
+      text: `${warning}${description || t('confirmDescription')}${record}`,
+      icon: isDanger ? 'warning' : 'question',
+      showCancelButton: true,
+      confirmButtonText: confirmLabel || t('confirm'),
+      cancelButtonText: cancelLabel || t('cancel'),
+      confirmButtonColor: isDanger ? '#c32b43' : '#137c59',
+      reverseButtons: true,
+      focusCancel: true,
+      showLoaderOnConfirm: true,
+      allowOutsideClick: () => !swal.isLoading(),
+      preConfirm: async () => {
+        try {
+          await onConfirmRef.current?.();
+        } catch {
+          swal.showValidationMessage(t('actionFailed'));
+        }
+        return false;
+      },
+    }).then((result) => {
+      if (result.dismiss && !closedByParent) onCloseRef.current?.();
+    });
+
+    return () => {
+      closedByParent = true;
+      swal.close();
+    };
+  }, [open, title, description, recordName, confirmLabel, cancelLabel, isDanger, t]);
+
+  if (typeof window !== 'undefined' && window.Swal) return null;
+
   return (
     <Modal open={open} onClose={onClose} title={title || t('confirmAction')} wide={false}>
       <Alert variant={isDanger ? 'warning' : 'info'} title={reversible || !isDanger ? t('pleaseConfirm') : t('cannotUndo')}>

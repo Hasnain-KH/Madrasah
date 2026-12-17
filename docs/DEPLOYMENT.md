@@ -26,6 +26,7 @@ RATE_LIMIT_MAX=300
 AUTH_RATE_LIMIT_MAX=20
 UPSTASH_REDIS_REST_URL=<https Upstash Redis REST endpoint>
 UPSTASH_REDIS_REST_TOKEN=<server-only Upstash token>
+REDIS_KEY_PREFIX=madrasah:production
 TRUST_PROXY_HOPS=1
 # Optional seed vars only if you intentionally seed this environment
 # SEED_ADMIN_EMAIL=...
@@ -37,7 +38,7 @@ TRUST_PROXY_HOPS=1
 
 Notes:
 - `server/src/config/env.js` loads `server/.env` regardless of the current working directory; shell/CI values override file values.
-- Production fails fast on a missing/placeholder `MONGO_URI`, a weak/placeholder `JWT_SECRET` (< 32 chars), non-exact/non-HTTPS `CORS_ORIGINS`, or missing Upstash Redis settings. Wildcard CORS is development-only; list production origins explicitly.
+- Production fails fast on a missing/placeholder `MONGO_URI`, a weak/placeholder `JWT_SECRET` (< 32 chars), non-exact/non-HTTPS `CORS_ORIGINS`, or missing Upstash Redis credentials/key namespace. Wildcard CORS is development-only; list production origins explicitly.
 - The production rate limiters require Upstash Redis REST credentials and fail closed if Redis is unavailable. Local development can omit the credentials and uses the in-memory limiter.
 - Set `JWT_SECRET` to a strong, unique value; never use the dev fallback.
 - There is no default Admin password: `SEED_ADMIN_PASSWORD` must be an explicit strong value when seeding. New, changed, and reset account passwords require at least 12 characters, upper- and lowercase letters, a number, and a symbol; common passwords are rejected. `SEED_DEMO_DATA` defaults to `false` in production; enabling it requires a strong `SEED_DEMO_PASSWORD`. Demo accounts are disabled by default and should not be deployed.

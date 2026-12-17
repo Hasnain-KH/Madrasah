@@ -5,7 +5,7 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
-  Badge, Card, DataTable, ErrorState, Field, Modal, ModalFooter,
+  Badge, Card, DataTable, EmptyState, ErrorState, Field, Modal, ModalFooter,
   PageHeader, Pagination, Toolbar,
 } from '../components/Ui.jsx';
 import notify, { messageOf } from '../utils/feedback.js';
@@ -154,7 +154,7 @@ export default function Students() {
       : "Follow your children's attendance, reports and progress";
 
   return (
-    <div>
+    <div className="student-page space-y-5">
       <PageHeader
         icon={GraduationCap}
         title={role === 'parent' ? t('children') : t('students')}
@@ -167,7 +167,7 @@ export default function Students() {
         )}
       </PageHeader>
 
-      <Card>
+      <Card className="student-list-panel overflow-hidden">
         <Toolbar>
           {role !== 'parent' && (
             <>
@@ -207,18 +207,86 @@ export default function Students() {
           <ErrorState message={messageOf(error, 'Could not load students')} onRetry={load} />
         ) : (
           <>
-            <DataTable
-              columns={columns}
-              rows={data.data}
-              loading={loading}
-              empty={{
-                icon: Inbox,
-                title: t('noStudents'),
-                hint: role === 'parent'
-                  ? 'Your children will appear here once they are linked to your account.'
-                  : 'Register a student to start building their permanent record.',
-              }}
-            />
+            <div className="hidden md:block">
+              <DataTable
+                columns={columns}
+                rows={data.data}
+                loading={loading}
+                empty={{
+                  icon: Inbox,
+                  title: t('noStudents'),
+                  hint: role === 'parent'
+                    ? 'Your children will appear here once they are linked to your account.'
+                    : 'Register a student to start building their permanent record.',
+                }}
+              />
+            </div>
+            <div className="student-mobile-list md:hidden">
+              {loading ? (
+                <div className="space-y-3 p-4" aria-label={t('loading')} aria-busy="true">
+                  {[0, 1, 2].map((item) => (
+                    <div key={item} className="student-mobile-skeleton">
+                      <span className="skeleton h-11 w-11 rounded-xl" />
+                      <span className="min-w-0 flex-1 space-y-2">
+                        <span className="skeleton block h-3 w-2/3" />
+                        <span className="skeleton block h-3 w-1/3" />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : data.data.length ? (
+                <ul className="space-y-3 p-4">
+                  {data.data.map((student) => (
+                    <li key={student._id} className="student-mobile-card">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="icon-tile h-11 w-11 rounded-xl bg-brand-50 text-brand-700">
+                          <UserRound className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="break-words font-bold text-ink-900">
+                                {student.fullName || `${student.firstName} ${student.lastName}`}
+                              </p>
+                              <p className="mt-0.5 break-words text-xs font-medium text-ink-500">{student.admissionNumber}</p>
+                            </div>
+                            <Badge value={student.enrollmentStatus || student.status} />
+                          </div>
+                          <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-line pt-3 text-xs">
+                            <div className="min-w-0">
+                              <dt className="text-ink-500">{t('fatherName')}</dt>
+                              <dd className="mt-0.5 break-words font-semibold text-ink-800">{student.fatherName || '—'}</dd>
+                            </div>
+                            <div className="min-w-0">
+                              <dt className="text-ink-500">{t('classes')}</dt>
+                              <dd className="mt-0.5 break-words font-semibold text-ink-800">{student.currentClass?.name || student.currentClass || '—'}</dd>
+                            </div>
+                            <div className="col-span-2 min-w-0">
+                              <dt className="text-ink-500">{t('teachers')}</dt>
+                              <dd className="mt-0.5 break-words font-semibold text-ink-800">{student.assignedTeacher?.name || student.assignedTeacher || '—'}</dd>
+                            </div>
+                          </dl>
+                          <Link
+                            to={role === 'parent' ? `${base}/children/${student._id}` : `${base}/students/${student._id}`}
+                            className="btn-secondary btn-sm mt-3 w-full"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> {t('view')}
+                          </Link>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptyState
+                  icon={Inbox}
+                  title={t('noStudents')}
+                  hint={role === 'parent'
+                    ? 'Your children will appear here once they are linked to your account.'
+                    : 'Register a student to start building their permanent record.'}
+                />
+              )}
+            </div>
             {data.meta && <Pagination meta={data.meta} onChange={(value) => updateParam('page', String(value))} />}
           </>
         )}

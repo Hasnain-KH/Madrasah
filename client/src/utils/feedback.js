@@ -29,6 +29,22 @@ function stableId(variant, title, description = '') {
 
 function show(variant, title, description) {
   const id = stableId(variant, title, description);
+  if (typeof window !== 'undefined' && window.Swal && !window.Swal.isLoading()) {
+    window.Swal.fire({
+      toast: true,
+      position: currentLanguage === 'ur' ? 'top-start' : 'top-end',
+      icon: variant,
+      title,
+      text: description,
+      showConfirmButton: false,
+      showCloseButton: true,
+      timer: durations[variant] || durations.info,
+      timerProgressBar: true,
+      customClass: { popup: 'mms-swal-toast' },
+    });
+    return id;
+  }
+
   toast.custom(
     (current) => createElement(Toast, {
       ...current,

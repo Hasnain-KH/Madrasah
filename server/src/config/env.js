@@ -2,12 +2,45 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { isStrongPassword } from '../utils/passwordPolicy.js';
 
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isTest = nodeEnv === 'test';
+const isProduction = nodeEnv === 'production';
+
 // Anchor the environment file to this module so `npm run dev`, `npm start`,
 // `npm run seed`, and direct `node server/src/...` invocations all load the
 // same server/.env regardless of the terminal's current working directory.
-// dotenv does not overwrite values already supplied by the shell/CI.
 const envFilePath = fileURLToPath(new URL('../../.env', import.meta.url));
-dotenv.config({ path: envFilePath });
+if (isTest) {
+  // Keep production-mode test subprocesses from loading real .env credentials.
+  process.env.MADRASAH_AUTOMATED_TEST = 'true';
+  for (const key of [
+    'MONGO_URI',
+    'JWT_SECRET',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+    'REDIS_KEY_PREFIX',
+    'CLOUDINARY_CLOUD_NAME',
+    'CLOUDINARY_API_KEY',
+    'CLOUDINARY_API_SECRET',
+    'JITSI_DOMAIN',
+    'JITSI_APP_ID',
+    'JITSI_API_SECRET',
+    'BACKUP_PROVIDER',
+    'BACKUP_WEBHOOK_URL',
+    'BACKUP_WEBHOOK_TOKEN',
+    'ALLOW_RESTORE',
+    'VERCEL',
+    'VERCEL_ENV',
+    'TRUST_PROXY_HOPS',
+    'SEED_ADMIN_PASSWORD',
+    'SEED_DEMO_PASSWORD',
+  ]) {
+    delete process.env[key];
+  }
+}
+if (process.env.MADRASAH_AUTOMATED_TEST !== 'true') {
+  dotenv.config({ path: envFilePath });
+}
 
 const toInt = (value, fallback) => {
   const parsed = Number.parseInt(value, 10);
@@ -16,23 +49,27 @@ const toInt = (value, fallback) => {
 
 const isPlaceholder = (value) =>
   /PASTE_YOUR|replace-with|dev-only|change-me/i.test(value || '');
+const isValidRedisKeyPrefix = (value) =>
+  /^madrasah:[A-Za-z0-9][A-Za-z0-9:_-]{0,118}$/.test(value || '');
 
 const flagEnabled = (value, fallback) => {
   if (value === undefined || value === '') return fallback;
   return ['true', '1', 'yes', 'on'].includes(String(value).trim().toLowerCase());
 };
 
-const nodeEnv = process.env.NODE_ENV || 'development';
-const isProduction = nodeEnv === 'production';
-
-const mongoUri = process.env.MONGO_URI || (isProduction ? '' : 'mongodb://127.0.0.1:27017/madrasa');
-const jwtSecret = process.env.JWT_SECRET || (isProduction ? '' : 'dev-only-insecure-secret-change-me');
+const mongoUri = isTest ? '' : process.env.MONGO_URI || (isProduction ? '' : 'mongodb://127.0.0.1:27017/madrasa');
+const jwtSecret = isTest
+  ? 'test-only-secret'
+  : process.env.JWT_SECRET || (isProduction ? '' : 'dev-only-insecure-secret-change-me');
 const corsOrigins = (process.env.CORS_ORIGINS || 'http://localhost:5173')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
-const redisRestUrl = process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
-const redisRestToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
+const redisRestUrl = isTest ? '' : process.env.UPSTASH_REDIS_REST_URL?.trim() || '';
+const redisRestToken = isTest ? '' : process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
+const redisKeyPrefix = isTest
+  ? 'madrasah:test'
+  : process.env.REDIS_KEY_PREFIX?.trim() || (isProduction ? '' : 'madrasah:development');
 const defaultTrustProxyHops = process.env.VERCEL || isProduction ? 1 : 0;
 const trustProxyHops = process.env.TRUST_PROXY_HOPS === undefined
   ? defaultTrustProxyHops
@@ -70,6 +107,15 @@ if (isProduction) {
       problems.push('UPSTASH_REDIS_REST_URL must be a valid HTTPS URL');
     }
   }
+  if (!isValidRedisKeyPrefix(redisKeyPrefix)) {
+    problems.push('REDIS_KEY_PREFIX is required in production and must start with madrasah:');
+  }
+  if (process.env.VERCEL_ENV === 'preview' && redisKeyPrefix !== 'madrasah:preview') {
+    problems.push('REDIS_KEY_PREFIX must be madrasah:preview for Vercel Preview deployments');
+  }
+  if (process.env.VERCEL_ENV === 'production' && redisKeyPrefix !== 'madrasah:production') {
+    problems.push('REDIS_KEY_PREFIX must be madrasah:production for Vercel Production deployments');
+  }
   if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1 || trustProxyHops > 5) {
     problems.push('TRUST_PROXY_HOPS must be an integer between 1 and 5 in production');
   }
@@ -81,6 +127,9 @@ if (isProduction) {
 
 if (Boolean(redisRestUrl) !== Boolean(redisRestToken)) {
   throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be configured together');
+}
+if (!isValidRedisKeyPrefix(redisKeyPrefix)) {
+  throw new Error('REDIS_KEY_PREFIX must start with madrasah: and contain a valid namespace');
 }
 if (!Number.isInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 5) {
   throw new Error('TRUST_PROXY_HOPS must be an integer between 0 and 5');
@@ -112,6 +161,7 @@ export const env = {
   redis: {
     restUrl: redisRestUrl,
     restToken: redisRestToken,
+    keyPrefix: redisKeyPrefix,
     get configured() {
       return Boolean(this.restUrl && this.restToken);
     },
@@ -128,9 +178,9 @@ export const env = {
   // an explicit configuration-required state; the rest of the API keeps working.
   // Secrets stay server-side and are never forwarded to the client.
   cloudinary: {
-    cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
-    apiKey: process.env.CLOUDINARY_API_KEY || '',
-    apiSecret: process.env.CLOUDINARY_API_SECRET || '',
+    cloudName: isTest ? '' : process.env.CLOUDINARY_CLOUD_NAME || '',
+    apiKey: isTest ? '' : process.env.CLOUDINARY_API_KEY || '',
+    apiSecret: isTest ? '' : process.env.CLOUDINARY_API_SECRET || '',
     get configured() {
       return Boolean(this.cloudName && this.apiKey && this.apiSecret);
     },
@@ -138,9 +188,9 @@ export const env = {
   // The video provider is opt-in. Without all three values the API returns an
   // explicit configuration-required state; it never invents a working meeting.
   jitsi: {
-    domain: process.env.JITSI_DOMAIN || '',
-    appId: process.env.JITSI_APP_ID || '',
-    apiSecret: process.env.JITSI_API_SECRET || '',
+    domain: isTest ? '' : process.env.JITSI_DOMAIN || '',
+    appId: isTest ? '' : process.env.JITSI_APP_ID || '',
+    apiSecret: isTest ? '' : process.env.JITSI_API_SECRET || '',
     get configured() {
       return Boolean(this.domain && this.appId && this.apiSecret);
     },
@@ -148,10 +198,10 @@ export const env = {
   // Backups are executed by an external, admin-configured service. The API only
   // records the real outcome returned by that service.
   backup: {
-    provider: process.env.BACKUP_PROVIDER || 'none',
-    webhookUrl: process.env.BACKUP_WEBHOOK_URL || '',
-    webhookToken: process.env.BACKUP_WEBHOOK_TOKEN || '',
-    restoreEnabled: flagEnabled(process.env.ALLOW_RESTORE, false),
+    provider: isTest ? 'none' : process.env.BACKUP_PROVIDER || 'none',
+    webhookUrl: isTest ? '' : process.env.BACKUP_WEBHOOK_URL || '',
+    webhookToken: isTest ? '' : process.env.BACKUP_WEBHOOK_TOKEN || '',
+    restoreEnabled: isTest ? false : flagEnabled(process.env.ALLOW_RESTORE, false),
     get configured() {
       return ['webhook'].includes(this.provider) && Boolean(this.webhookUrl && this.webhookToken);
     },

@@ -7,7 +7,7 @@ import notify, { messageOf } from '../utils/feedback.js';
 import * as api from '../api/client.js';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
-  Badge, Card, ConfirmDialog, DataTable, ErrorState, Field, InlineNote,
+  ActionMenu, ActionMenuItem, Badge, Card, ConfirmDialog, DataTable, ErrorState, Field, InlineNote,
   Modal, ModalFooter, PageHeader, Pagination, Toolbar,
 } from '../components/Ui.jsx';
 
@@ -207,25 +207,21 @@ export default function Teachers() {
       key: 'actions',
       header: t('actions'),
       render: (row) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" className="btn-secondary btn-sm" onClick={() => openEdit(row)}>
-            <Pencil className="h-3.5 w-3.5" />{t('edit')}
-          </button>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => navigate('/admin/classes')}>
-            <School className="h-3.5 w-3.5" />{t('manageClasses')}
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={() => { setResetForm({ password: '', confirm: '' }); setModal({ type: 'reset', row }); }}
-          >
-            <KeyRound className="h-3.5 w-3.5" />{t('resetPassword')}
-          </button>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => toggleActive(row)}>
-            {row.isActive ? <CircleX className="h-3.5 w-3.5" /> : <CircleCheck className="h-3.5 w-3.5" />}
+        <ActionMenu label={t('actions')}>
+          <ActionMenuItem onClick={() => openEdit(row)}>
+            <Pencil className="h-4 w-4" /> {t('edit')}
+          </ActionMenuItem>
+          <ActionMenuItem onClick={() => navigate('/admin/classes')}>
+            <School className="h-4 w-4" /> {t('manageClasses')}
+          </ActionMenuItem>
+          <ActionMenuItem onClick={() => { setResetForm({ password: '', confirm: '' }); setModal({ type: 'reset', row }); }}>
+            <KeyRound className="h-4 w-4" /> {t('resetPassword')}
+          </ActionMenuItem>
+          <ActionMenuItem onClick={() => toggleActive(row)} tone={row.isActive ? 'danger' : 'default'}>
+            {row.isActive ? <CircleX className="h-4 w-4" /> : <CircleCheck className="h-4 w-4" />}
             {row.isActive ? t('deactivate') : t('activate')}
-          </button>
-        </div>
+          </ActionMenuItem>
+        </ActionMenu>
       ),
     },
   ];

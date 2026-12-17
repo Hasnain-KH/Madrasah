@@ -14,6 +14,8 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
+  ActionMenu,
+  ActionMenuItem,
   Alert,
   Badge,
   Card,
@@ -238,30 +240,37 @@ export default function Communication() {
     {
       key: 'actions',
       header: t('actions'),
-      render: (row) => (
-        <div className="flex flex-wrap gap-2">
-          {canMessage && (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => {
+      render: (row) => {
+        const actions = [];
+        if (canMessage) {
+          actions.push(
+            <ActionMenuItem key="view" onClick={() => {
               setOpenId(row._id);
               setDraft('');
               loadMessages(row._id);
-            }}
-            >
-              <Eye className="h-3.5 w-3.5" /> {t('view')}
-            </button>
+            }}>
+              <Eye className="h-4 w-4" /> {t('view')}
+            </ActionMenuItem>,
           )}
-          {isAdmin && row.status === 'open' && (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => setStatusTarget({ id: row._id, status: 'blocked' })}>
-              <Lock className="h-3.5 w-3.5" /> {t('restrict')}
-            </button>
-          )}
-          {isAdmin && row.status !== 'open' && (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => setStatusTarget({ id: row._id, status: 'open' })}>
-              <Unlock className="h-3.5 w-3.5" /> {t('unrestrict')}
-            </button>
-          )}
-        </div>
-      ),
+        }
+        if (isAdmin && row.status === 'open') {
+          actions.push(
+            <ActionMenuItem key="restrict" onClick={() => setStatusTarget({ id: row._id, status: 'blocked' })}>
+              <Lock className="h-4 w-4" /> {t('restrict')}
+            </ActionMenuItem>,
+          );
+        }
+        if (isAdmin && row.status !== 'open') {
+          actions.push(
+            <ActionMenuItem key="unrestrict" onClick={() => setStatusTarget({ id: row._id, status: 'open' })}>
+              <Unlock className="h-4 w-4" /> {t('unrestrict')}
+            </ActionMenuItem>,
+          );
+        }
+        return actions.length > 1
+          ? <ActionMenu label={t('actions')}>{actions}</ActionMenu>
+          : actions[0] || '—';
+      },
     },
   ];
 
@@ -286,28 +295,26 @@ export default function Communication() {
     {
       key: 'actions',
       header: t('actions'),
-      render: (row) => (
-        <div className="flex flex-wrap gap-2">
-          {(row.reports || []).map((report) => (
-            <div key={report._id} className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => setResolveTarget({ messageId: row._id, reportId: report._id, status: 'reviewed' })}
-              >
-                <Eye className="h-3.5 w-3.5" /> {t('reviewed')}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => setResolveTarget({ messageId: row._id, reportId: report._id, status: 'dismissed' })}
-              >
-                <ShieldAlert className="h-3.5 w-3.5" /> {t('reject')}
-              </button>
-            </div>
-          ))}
-        </div>
-      ),
+      render: (row) => {
+        const actions = (row.reports || []).flatMap((report) => ([
+          <ActionMenuItem
+            key={`${report._id}-reviewed`}
+            onClick={() => setResolveTarget({ messageId: row._id, reportId: report._id, status: 'reviewed' })}
+          >
+            <Eye className="h-4 w-4" /> {t('reviewed')}: {report.reason}
+          </ActionMenuItem>,
+          <ActionMenuItem
+            key={`${report._id}-dismissed`}
+            onClick={() => setResolveTarget({ messageId: row._id, reportId: report._id, status: 'dismissed' })}
+            tone="danger"
+          >
+            <ShieldAlert className="h-4 w-4" /> {t('reject')}: {report.reason}
+          </ActionMenuItem>,
+        ]));
+        return actions.length
+          ? <ActionMenu label={t('actions')}>{actions}</ActionMenu>
+          : '—';
+      },
     },
   ];
 

@@ -70,7 +70,7 @@ export default function StudentProfile() {
   ];
 
   return (
-    <div>
+    <div className="student-profile space-y-5">
       <PageHeader
         icon={UserRound}
         title={`${student.firstName} ${student.lastName}`}
@@ -79,13 +79,13 @@ export default function StudentProfile() {
         <Badge value={student.enrollmentStatus} />
       </PageHeader>
 
-      <Card className="mb-5 overflow-hidden">
-        <div className="flex flex-wrap items-center gap-4 bg-brand-50/70 p-5 sm:p-6">
-          <span className="icon-tile h-16 w-16 rounded-2xl bg-brand-600 text-xl font-extrabold text-white">
+      <Card className="student-profile-summary overflow-hidden">
+        <div className="student-profile-banner relative flex flex-wrap items-center gap-4 p-5 sm:gap-5 sm:p-7">
+          <span className="icon-tile h-16 w-16 rounded-2xl border border-white/50 bg-white text-xl font-extrabold text-brand-700 shadow-sm sm:h-[4.5rem] sm:w-[4.5rem]">
             {student.firstName?.[0]}{student.lastName?.[0]}
           </span>
           <div className="min-w-0 flex-1">
-            <p className="break-words text-xl font-extrabold text-ink-900">
+            <p className="break-words text-xl font-extrabold text-ink-950 sm:text-2xl">
               {student.firstName} {student.lastName}
             </p>
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-600">
@@ -95,9 +95,9 @@ export default function StudentProfile() {
             </p>
           </div>
         </div>
-        <div className="grid gap-3 border-t border-brand-100 bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 border-t border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4 sm:p-5">
           {quickSummary.map(({ icon: Icon, label, value }) => (
-            <div key={label} className="min-w-0 rounded-xl border border-line bg-surface-muted px-4 py-3">
+            <div key={label} className="student-summary-item min-w-0 rounded-xl border border-line bg-surface-muted px-4 py-3">
               <div className="flex items-center gap-2 text-ink-500">
                 <Icon className="h-4 w-4 shrink-0 text-brand-600" />
                 <span className="truncate text-xs font-semibold uppercase tracking-wide">{label}</span>
@@ -112,7 +112,7 @@ export default function StudentProfile() {
 
       {tab === 'overview' && (
         <div className="grid gap-5 lg:grid-cols-2">
-          <Card className="min-w-0 p-5">
+          <Card className="student-profile-panel min-w-0 p-5 sm:p-6">
             <SectionHeader title="Student information" icon={UserRound} />
             <TextRow label={t('admissionNumber')} value={student.admissionNumber} />
             <TextRow label={t('fatherName')} value={student.fatherName} />
@@ -125,7 +125,7 @@ export default function StudentProfile() {
             <TextRow label={t('assignedTeacher')} value={student.assignedTeacher?.name || '—'} />
             <TextRow label={t('classes')} value={student.currentClass?.name || '—'} />
           </Card>
-          <Card className="min-w-0 p-5">
+          <Card className="student-profile-panel min-w-0 p-5 sm:p-6">
             <SectionHeader
               title="Quick links"
               subtitle={t('studentRecordHint')}
@@ -181,7 +181,7 @@ export default function StudentProfile() {
       ]} />}
 
       {tab === 'report' && (
-        <Card>
+        <Card className="student-profile-panel overflow-hidden">
           <Toolbar>
             <select
               className="input w-full min-w-0 sm:w-48"

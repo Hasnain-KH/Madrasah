@@ -82,6 +82,7 @@ describe('Onboarding and account security', () => {
         CORS_ORIGINS: 'https://frontend.example.test',
         UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
         UPSTASH_REDIS_REST_TOKEN: 'test-token',
+        REDIS_KEY_PREFIX: 'madrasah:test',
         SEED_DEMO_DATA: 'false',
         SEED_ADMIN_PASSWORD: 'weak',
       },
@@ -108,6 +109,7 @@ describe('Onboarding and account security', () => {
         CORS_ORIGINS: 'https://frontend.example.test',
         UPSTASH_REDIS_REST_URL: 'https://redis.example.test',
         UPSTASH_REDIS_REST_TOKEN: 'test-token',
+        REDIS_KEY_PREFIX: 'madrasah:test',
         SEED_DEMO_DATA: demoValue,
       },
     });

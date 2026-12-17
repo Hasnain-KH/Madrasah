@@ -17,7 +17,7 @@ return 0
 `;
 
 export class UpstashRateLimitStore {
-  constructor({ url, token, prefix, fetchImpl = globalThis.fetch, timeoutMs = 2000 }) {
+  constructor({ url, token, keyPrefix, prefix, fetchImpl = globalThis.fetch, timeoutMs = 2000 }) {
     const endpoint = new URL(url);
     if (
       endpoint.protocol !== 'https:' ||
@@ -29,12 +29,16 @@ export class UpstashRateLimitStore {
     ) {
       throw new Error('Upstash Redis REST URL must be an HTTPS origin without credentials or extra path data');
     }
-    if (!token || !prefix) {
-      throw new Error('Upstash Redis REST token and rate-limit prefix are required');
+    if (!token || !prefix || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(prefix)) {
+      throw new Error('Upstash Redis REST token and valid rate-limit prefix are required');
+    }
+    if (!/^madrasah:[A-Za-z0-9][A-Za-z0-9:_-]{0,118}$/.test(keyPrefix || '')) {
+      throw new Error('REDIS_KEY_PREFIX must start with madrasah: and contain a valid namespace');
     }
 
     this.url = endpoint.toString().replace(/\/$/, '');
     this.token = token;
+    this.keyPrefix = keyPrefix;
     this.prefix = prefix;
     this.fetchImpl = fetchImpl;
     this.timeoutMs = timeoutMs;
@@ -47,7 +51,7 @@ export class UpstashRateLimitStore {
 
   getKey(key) {
     const digest = createHash('sha256').update(String(key)).digest('hex');
-    return `madrasa:ratelimit:${this.prefix}:${digest}`;
+    return `${this.keyPrefix}:ratelimit:${this.prefix}:${digest}`;
   }
 
   async command(args) {

@@ -12,6 +12,8 @@ import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
+  ActionMenu,
+  ActionMenuItem,
   Alert,
   Badge,
   Card,
@@ -216,14 +218,14 @@ export default function BulkImport() {
       key: 'actions',
       header: t('actions'),
       render: (row) => (
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary btn-sm" onClick={() => openDetail(row._id)}>
-            <Eye className="h-3.5 w-3.5" /> {t('view')}
-          </button>
-          <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => downloadErrors(row)}>
-            <Download className="h-3.5 w-3.5" /> {t('exportExcel')}
-          </button>
-        </div>
+        <ActionMenu label={t('actions')}>
+          <ActionMenuItem onClick={() => openDetail(row._id)}>
+            <Eye className="h-4 w-4" /> {t('view')}
+          </ActionMenuItem>
+          <ActionMenuItem disabled={busy} onClick={() => downloadErrors(row)}>
+            <Download className="h-4 w-4" /> {t('exportExcel')}
+          </ActionMenuItem>
+        </ActionMenu>
       ),
     },
   ];
