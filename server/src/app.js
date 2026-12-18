@@ -47,4 +47,5 @@ export function createApp() {
   return app;
 }
 
-export default createApp;
+// Vercel invokes this module's default export as the HTTP request handler.
+export default createApp();

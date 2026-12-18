@@ -345,18 +345,19 @@ describe('Authorization regressions', () => {
     );
   });
 
-  it('allows only configured HTTPS origins in production CORS', () => {
+  it('serves only configured HTTPS origins via the production Express entry point', () => {
     const serverDir = fileURLToPath(new URL('..', import.meta.url));
     const script = `
       import request from 'supertest';
-      import { createApp } from './src/app.js';
-      const app = createApp();
+      import app from './src/app.js';
       const allowed = await request(app)
         .options('/api/health')
+        .timeout({ response: 3000 })
         .set('Origin', 'https://frontend.example.test')
         .set('Access-Control-Request-Method', 'GET');
       const denied = await request(app)
         .options('/api/health')
+        .timeout({ response: 3000 })
         .set('Origin', 'https://unlisted.example.test')
         .set('Access-Control-Request-Method', 'GET');
       console.log(JSON.stringify({ allowed: allowed.status, denied: denied.status }));
