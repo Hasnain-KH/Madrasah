@@ -251,7 +251,7 @@ export default function Communication() {
             }}>
               <Eye className="h-4 w-4" /> {t('view')}
             </ActionMenuItem>,
-          )}
+          );
         }
         if (isAdmin && row.status === 'open') {
           actions.push(

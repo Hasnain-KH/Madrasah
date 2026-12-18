@@ -1,73 +1,80 @@
 import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { unavailable } from '../utils/apiError.js';
+
+const TOKEN_LIFETIME_SECONDS = 15 * 60;
+const CLOCK_TOLERANCE_SECONDS = 30;
 
 export function generateRoomName() {
   return `mms-${crypto.randomBytes(16).toString('hex')}`;
 }
 
-function safeDomain(value) {
-  return String(value).replace(/^https?:\/\//i, '').replace(/\/.*$/, '').trim();
-}
-
 export function jitsiStatus() {
   const configured = env.jitsi.configured;
   return {
-    provider: configured ? 'jitsi' : 'unconfigured',
+    provider: configured ? 'jaas' : 'unconfigured',
     configured,
-    domain: configured ? safeDomain(env.jitsi.domain) : null,
+    domain: configured ? env.jitsi.domain : null,
     note: configured
-      ? 'Short-lived signed meeting links are available.'
-      : 'JITSI_DOMAIN, JITSI_APP_ID and JITSI_API_SECRET must be configured on the server before live meetings can be joined.',
+      ? 'JaaS meetings are available with short-lived, room-scoped tokens.'
+      : 'JITSI_DOMAIN, JITSI_APP_ID, JITSI_KEY_ID and JITSI_PRIVATE_KEY must be configured on the server before live meetings can be joined.',
   };
 }
 
-function base64Url(value) {
-  return Buffer.from(value).toString('base64url');
-}
-
-// HS256 JWT accepted by a self-hosted Jitsi deployment configured with the
-// same app id and API secret. The secret never leaves the server.
-export function createJitsiToken({ roomName, name, moderator = false, expiresAt }) {
+export function createJitsiToken({ roomName, participantId, name, moderator = false, expiresAt }) {
   if (!env.jitsi.configured) throw unavailable(jitsiStatus().note);
+  if (!/^mms-[a-f0-9]{32}$/.test(roomName || '')) {
+    throw unavailable('This session does not have a valid authorized room');
+  }
 
   const now = Math.floor(Date.now() / 1000);
-  const maxExpiry = Math.floor(expiresAt.getTime() / 1000) + 15 * 60;
-  const exp = Math.min(maxExpiry, now + 2 * 60 * 60);
-  if (exp <= now) throw unavailable('This session has expired and cannot be joined');
-
-  const header = base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = base64Url(
-    JSON.stringify({
-      iss: env.jitsi.appId,
-      aud: env.jitsi.appId,
-      sub: safeDomain(env.jitsi.domain),
-      iat: now,
-      exp,
-      room: roomName,
-      context: {
-        user: {
-          name: String(name || 'Madrasa user').slice(0, 120),
-          moderator,
-        },
-        features: {
-          recording: false,
-          livestreaming: false,
-          transcription: false,
-          'breakout-rooms': false,
-          'file-upload': false,
-        },
-      },
-    }),
+  const exp = Math.min(
+    Math.floor(new Date(expiresAt).getTime() / 1000),
+    now + TOKEN_LIFETIME_SECONDS,
   );
-  const unsigned = `${header}.${payload}`;
-  const signature = crypto
-    .createHmac('sha256', env.jitsi.apiSecret)
-    .update(unsigned)
-    .digest('base64url');
-  return `${unsigned}.${signature}`;
+  if (!Number.isFinite(exp) || exp <= now) {
+    throw unavailable('This session has expired and cannot be joined');
+  }
+
+  const contextUser = {
+    id: participantId,
+    name: String(name || 'Madrasa participant').trim().slice(0, 120) || 'Madrasa participant',
+  };
+  if (moderator) contextUser.moderator = 'true';
+
+  return jwt.sign(
+    {
+      aud: 'jitsi',
+      iss: 'chat',
+      sub: env.jitsi.appId,
+      room: roomName,
+      nbf: now - CLOCK_TOLERANCE_SECONDS,
+      exp,
+      context: {
+        user: contextUser,
+        features: {
+          livestreaming: false,
+          recording: false,
+          transcription: false,
+          'sip-inbound-call': false,
+          'sip-outbound-call': false,
+          'inbound-call': false,
+          'outbound-call': false,
+          'file-upload': false,
+          'list-visitors': false,
+        },
+        room: { regex: false },
+      },
+    },
+    env.jitsi.privateKey,
+    {
+      algorithm: 'RS256',
+      header: { kid: env.jitsi.keyId, typ: 'JWT' },
+    },
+  );
 }
 
-export function buildJoinUrl({ roomName, token }) {
-  return `https://${safeDomain(env.jitsi.domain)}/${encodeURIComponent(roomName)}?jwt=${token}`;
+export function buildJaasRoomName(roomName) {
+  return `${env.jitsi.appId}/${roomName}`;
 }

@@ -318,7 +318,7 @@ describe('Advanced calculations and join rules', () => {
     expect(provider.status).toBe(200);
     expect(provider.body.data).toEqual(expect.objectContaining({
       configured: Boolean(env.jitsi.configured),
-      provider: env.jitsi.configured ? 'jitsi' : 'unconfigured',
+      provider: env.jitsi.configured ? 'jaas' : 'unconfigured',
     }));
     if (env.jitsi.configured) {
       expect(provider.body.data.domain).toBeTruthy();
@@ -331,7 +331,7 @@ describe('Advanced calculations and join rules', () => {
       sessionPayload('CALC3 Online Quran class', f),
     );
     expect(created.status).toBe(201);
-    expect(created.body.data.provider).toBe(env.jitsi.configured ? 'jitsi' : 'unconfigured');
+    expect(created.body.data.provider).toBe(env.jitsi.configured ? 'jaas' : 'unconfigured');
     expect(created.body.data.durationMinutes).toBe(60);
     const sessionId = String(created.body.data._id);
 
@@ -352,8 +352,10 @@ describe('Advanced calculations and join rules', () => {
     if (env.jitsi.configured) {
       expect(teacherJoin.status).toBe(200);
       expect(parentJoin.status).toBe(200);
-      expect(parentJoin.body.data.student).toBe(String(f.s1._id));
-      expect(parentJoin.body.data.joinUrl).toContain('jwt=');
+      expect(parentJoin.body.data.provider).toBe('jaas');
+      expect(parentJoin.body.data.token).toBeTruthy();
+      expect(parentJoin.body.data.appId).toBeTruthy();
+      expect(parentJoin.body.data.roomName).toMatch(/\/mms-[a-f0-9]{32}$/);
     } else {
       expect(teacherJoin.status).toBe(503);
       expect(teacherJoin.body.error.message).toMatch(/must be configured/i);
@@ -399,7 +401,8 @@ describe('Advanced calculations and join rules', () => {
     expect(onlineBefore.status).toBe(200);
     expect(onlineBefore.body.data.separateFromPhysicalAttendance).toBe(true);
     expect(onlineBefore.body.data.rows).toHaveLength(1);
-    expect(onlineBefore.body.data.rows[0]).toEqual(expect.objectContaining({ status: 'left', source: 'join' }));
+    expect(onlineBefore.body.data.rows[0]).toEqual(expect.objectContaining({ status: 'unrecorded' }));
+    expect(await OnlineSessionAttendance.countDocuments({ session: sessionId })).toBe(0);
 
     const parentRecord = await post(`/api/online-sessions/${sessionId}/attendance`, f.p1Token).send({
       student: String(f.s1._id),

@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { isStrongPassword } from '../utils/passwordPolicy.js';
 
@@ -24,7 +25,8 @@ if (isTest) {
     'CLOUDINARY_API_SECRET',
     'JITSI_DOMAIN',
     'JITSI_APP_ID',
-    'JITSI_API_SECRET',
+    'JITSI_KEY_ID',
+    'JITSI_PRIVATE_KEY',
     'BACKUP_PROVIDER',
     'BACKUP_WEBHOOK_URL',
     'BACKUP_WEBHOOK_TOKEN',
@@ -51,6 +53,47 @@ const isPlaceholder = (value) =>
   /PASTE_YOUR|replace-with|dev-only|change-me/i.test(value || '');
 const isValidRedisKeyPrefix = (value) =>
   /^madrasah:[A-Za-z0-9][A-Za-z0-9:_-]{0,118}$/.test(value || '');
+
+function jaasConfiguration() {
+  const domain = process.env.JITSI_DOMAIN?.trim() || '';
+  const appId = process.env.JITSI_APP_ID?.trim() || '';
+  const keyId = process.env.JITSI_KEY_ID?.trim() || '';
+  const privateKeyValue = process.env.JITSI_PRIVATE_KEY || '';
+  const credentials = [appId, keyId, privateKeyValue];
+  if (credentials.every((value) => !value)) {
+    if (domain && domain.toLowerCase() !== '8x8.vc') {
+      throw new Error('JITSI_DOMAIN must be 8x8.vc for JaaS');
+    }
+    return { domain: domain ? '8x8.vc' : '', appId: '', keyId: '', privateKey: null, configured: false };
+  }
+  if (!domain || credentials.some((value) => !value)) {
+    throw new Error('JaaS configuration requires JITSI_DOMAIN, JITSI_APP_ID, JITSI_KEY_ID and JITSI_PRIVATE_KEY');
+  }
+  if (domain.toLowerCase() !== '8x8.vc') {
+    throw new Error('JITSI_DOMAIN must be 8x8.vc for JaaS');
+  }
+  if (!/^vpaas-magic-cookie-[a-f0-9]{32}$/i.test(appId)) {
+    throw new Error('JITSI_APP_ID must be a valid JaaS App ID');
+  }
+  if (!keyId.startsWith(`${appId}/`) || !/^[A-Za-z0-9_-]+$/.test(keyId.slice(appId.length + 1))) {
+    throw new Error('JITSI_KEY_ID must belong to JITSI_APP_ID and include its key suffix');
+  }
+
+  const pem = privateKeyValue.replace(/\\n/g, '\n').trim();
+  let privateKey;
+  try {
+    privateKey = crypto.createPrivateKey(pem);
+  } catch {
+    throw new Error('JITSI_PRIVATE_KEY must contain a valid RSA private key in PEM format');
+  }
+  if (
+    privateKey.asymmetricKeyType !== 'rsa'
+    || Number(privateKey.asymmetricKeyDetails?.modulusLength || 0) < 2048
+  ) {
+    throw new Error('JITSI_PRIVATE_KEY must be an RSA private key with at least 2048 bits');
+  }
+  return { domain: '8x8.vc', appId, keyId, privateKey, configured: true };
+}
 
 const flagEnabled = (value, fallback) => {
   if (value === undefined || value === '') return fallback;
@@ -128,6 +171,9 @@ if (isProduction) {
 if (Boolean(redisRestUrl) !== Boolean(redisRestToken)) {
   throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN must be configured together');
 }
+const jaas = isTest
+  ? { domain: '', appId: '', keyId: '', privateKey: null, configured: false }
+  : jaasConfiguration();
 if (!isValidRedisKeyPrefix(redisKeyPrefix)) {
   throw new Error('REDIS_KEY_PREFIX must start with madrasah: and contain a valid namespace');
 }
@@ -185,14 +231,11 @@ export const env = {
       return Boolean(this.cloudName && this.apiKey && this.apiSecret);
     },
   },
-  // The video provider is opt-in. Without all three values the API returns an
-  // explicit configuration-required state; it never invents a working meeting.
+  // JaaS is opt-in; its signing key is never sent to client-facing code.
   jitsi: {
-    domain: isTest ? '' : process.env.JITSI_DOMAIN || '',
-    appId: isTest ? '' : process.env.JITSI_APP_ID || '',
-    apiSecret: isTest ? '' : process.env.JITSI_API_SECRET || '',
+    ...jaas,
     get configured() {
-      return Boolean(this.domain && this.appId && this.apiSecret);
+      return Boolean(this.domain && this.appId && this.keyId && this.privateKey);
     },
   },
   // Backups are executed by an external, admin-configured service. The API only

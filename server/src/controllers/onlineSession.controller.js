@@ -1,13 +1,20 @@
+import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import { Class } from '../models/Class.js';
 import { OnlineSession } from '../models/OnlineSession.js';
 import { OnlineSessionAttendance } from '../models/OnlineSessionAttendance.js';
 import { Student } from '../models/Student.js';
 import { Teacher } from '../models/Teacher.js';
-import { User } from '../models/User.js';
+import { env } from '../config/env.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { badRequest, conflict, forbidden, notFound, unavailable } from '../utils/apiError.js';
 import { getPagination, paginationMeta, sendSuccess } from '../utils/http.js';
-import { jitsiStatus, createJitsiToken, buildJoinUrl, generateRoomName } from '../services/online.service.js';
+import {
+  jitsiStatus,
+  createJitsiToken,
+  buildJaasRoomName,
+  generateRoomName,
+} from '../services/online.service.js';
 import {
   accessibleStudentIdsForUser,
   getAccessibleOnlineSession,
@@ -19,6 +26,13 @@ import { recordAudit } from '../services/audit.service.js';
 import { pdfHeading, pdfTable, streamPdf } from '../services/document.service.js';
 
 const isId = (value) => /^[0-9a-fA-F]{24}$/.test(String(value || ''));
+
+function sessionWithoutRoomName(session) {
+  if (!session) return session;
+  const output = typeof session.toObject === 'function' ? session.toObject() : { ...session };
+  delete output.roomName;
+  return output;
+}
 
 function queryDate(value, endOfDay = false) {
   if (!value) return null;
@@ -50,6 +64,7 @@ async function resolveParticipants(req, classId, requested = []) {
 }
 
 async function managerTeacher(req, session) {
+  if (!['admin', 'teacher'].includes(req.user.role)) throw forbidden();
   if (req.user.role === 'admin') {
     const teacher = await Teacher.findById(session.teacher).select('user name').lean();
     return teacher;
@@ -107,6 +122,7 @@ export const listSessions = asyncHandler(async (req, res) => {
   const filter = await sessionListFilter(req);
   const [items, total] = await Promise.all([
     OnlineSession.find(filter)
+      .select(req.user.role === 'parent' ? '-roomName -participants -history' : '-roomName')
       .populate('class', 'name category')
       .populate('teacher', 'name employeeId')
       .sort({ startsAt: 1 })
@@ -120,7 +136,12 @@ export const listSessions = asyncHandler(async (req, res) => {
 
 export const getSession = asyncHandler(async (req, res) => {
   const session = await getAccessibleOnlineSession(req, req.params.id);
-  return sendSuccess(res, session);
+  const detail = sessionWithoutRoomName(session);
+  if (req.user.role === 'parent') {
+    delete detail.participants;
+    delete detail.history;
+  }
+  return sendSuccess(res, detail);
 });
 
 export const createSession = asyncHandler(async (req, res) => {
@@ -142,7 +163,7 @@ export const createSession = asyncHandler(async (req, res) => {
     endsAt,
     durationMinutes: Math.round((endsAt - startsAt) / 60000),
     roomName: generateRoomName(),
-    provider: status.configured ? 'jitsi' : 'unconfigured',
+    provider: status.configured ? 'jaas' : 'unconfigured',
     recordingEnabled: false,
     history: [{ action: 'created', actor: req.user._id, at: new Date() }],
     createdBy: req.user._id,
@@ -169,7 +190,7 @@ export const createSession = asyncHandler(async (req, res) => {
     resourceId: session._id,
     details: { class: session.class, teacher: teacherId, startsAt, participants: participants.length },
   });
-  return sendSuccess(res, session, 201);
+  return sendSuccess(res, sessionWithoutRoomName(session), 201);
 });
 
 export const updateSession = asyncHandler(async (req, res) => {
@@ -179,12 +200,21 @@ export const updateSession = asyncHandler(async (req, res) => {
   const targetClass = req.body.class || session.class;
   const teacherId = req.user.role === 'admin' ? (req.body.teacher || session.teacher) : session.teacher;
   await requireTeacherAssignedToClass(teacherId, targetClass);
+  if (req.user.role === 'teacher' && req.body.teacher && String(req.body.teacher) !== String(teacherId)) {
+    throw forbidden('Only an administrator may reassign a session');
+  }
+  const startsAt = new Date(req.body.startsAt ?? session.startsAt);
+  const endsAt = new Date(req.body.endsAt ?? session.endsAt);
+  if (endsAt <= startsAt) throw badRequest('Session end must be after start');
+  const durationMinutes = Math.round((endsAt - startsAt) / 60000);
   const participants = req.body.participants
     ? await resolveParticipants(req, targetClass, req.body.participants)
     : session.participants;
+  if (!req.body.participants && String(targetClass) !== String(session.class)) {
+    throw badRequest('Select participants when changing class');
+  }
 
-  Object.assign(session, req.body);
-  session.participants = participants;
+  Object.assign(session, req.body, { teacher: teacherId, participants, startsAt, endsAt, durationMinutes });
   session.history.push({ action: 'updated', actor: req.user._id, at: new Date(), details: req.body });
   await session.save();
   await recordAudit({
@@ -194,7 +224,7 @@ export const updateSession = asyncHandler(async (req, res) => {
     resourceId: session._id,
     details: req.body,
   });
-  return sendSuccess(res, session);
+  return sendSuccess(res, sessionWithoutRoomName(session));
 });
 
 export const rescheduleSession = asyncHandler(async (req, res) => {
@@ -214,7 +244,7 @@ export const rescheduleSession = asyncHandler(async (req, res) => {
     resourceId: session._id,
     details: { startsAt: session.startsAt, endsAt: session.endsAt, reason: req.body.reason },
   });
-  return sendSuccess(res, session);
+  return sendSuccess(res, sessionWithoutRoomName(session));
 });
 
 export const cancelSession = asyncHandler(async (req, res) => {
@@ -235,7 +265,7 @@ export const cancelSession = asyncHandler(async (req, res) => {
     resourceId: session._id,
     details: { reason: req.body.reason },
   });
-  return sendSuccess(res, session);
+  return sendSuccess(res, sessionWithoutRoomName(session));
 });
 
 export const startSession = asyncHandler(async (req, res) => {
@@ -247,7 +277,7 @@ export const startSession = asyncHandler(async (req, res) => {
   await session.save();
   await notifySessionParticipants(session, 'online_session_started', 'Online class is live', `${session.title} has started.`);
   await recordAudit({ req, action: 'ONLINE_SESSION_STARTED', resourceType: 'OnlineSession', resourceId: session._id });
-  return sendSuccess(res, session);
+  return sendSuccess(res, sessionWithoutRoomName(session));
 });
 
 export const endSession = asyncHandler(async (req, res) => {
@@ -258,7 +288,7 @@ export const endSession = asyncHandler(async (req, res) => {
   session.history.push({ action: 'ended', actor: req.user._id, at: new Date() });
   await session.save();
   await recordAudit({ req, action: 'ONLINE_SESSION_ENDED', resourceType: 'OnlineSession', resourceId: session._id });
-  return sendSuccess(res, session);
+  return sendSuccess(res, sessionWithoutRoomName(session));
 });
 
 export const shareAnnouncement = asyncHandler(async (req, res) => {
@@ -299,6 +329,15 @@ export const shareMaterial = asyncHandler(async (req, res) => {
   return sendSuccess(res, session.materials);
 });
 
+async function authorizedChild(req, session) {
+  const studentId = req.body.student;
+  if (!session.participants.map(String).includes(studentId)
+      || !(await accessibleStudentIdsForUser(req)).map(String).includes(studentId)) {
+    throw forbidden('This child is not authorized for this session');
+  }
+  return studentId;
+}
+
 export const joinSession = asyncHandler(async (req, res) => {
   if (!['teacher', 'parent'].includes(req.user.role)) throw forbidden('Only assigned teachers and parents can join a class');
   const session = await getAccessibleOnlineSession(req, req.params.id);
@@ -312,52 +351,50 @@ export const joinSession = asyncHandler(async (req, res) => {
   if (req.user.role === 'teacher') {
     const teacher = await teacherForUser(req.user._id);
     if (String(teacher._id) !== String(session.teacher)) throw forbidden('You do not manage this session');
+    if (!teacher.isActive) throw forbidden('Teacher profile is inactive');
+    await requireTeacherAssignedToClass(teacher._id, session.class);
     moderator = true;
   } else {
-    if (!req.body.student || !session.participants.map(String).includes(String(req.body.student))) {
-      throw forbidden('This child is not authorized for this session');
-    }
-    studentId = req.body.student;
-    const student = await Student.findById(studentId).select('firstName lastName').lean();
-    displayName = student ? `${student.firstName} ${student.lastName}` : displayName;
+    studentId = await authorizedChild(req, session);
+    const student = await Student.findOne({ _id: studentId, isActive: true, currentClass: session.class }).select('firstName lastName').lean();
+    if (!student) throw forbidden('This child is not active in this class');
+    displayName = `${student.firstName} ${student.lastName}`;
   }
 
   const now = Date.now();
   const starts = new Date(session.startsAt).getTime();
   const ends = new Date(session.endsAt).getTime();
   if (now < starts - 15 * 60 * 1000) throw conflict('This session is not open for joining yet');
-  if (now > ends) throw conflict('This session has ended');
-  if (session.provider !== 'jitsi') throw unavailable(jitsiStatus().note);
+  if (now >= ends) throw conflict('This session has ended');
+  if (!env.jitsi.configured) throw unavailable(jitsiStatus().note);
 
   const token = createJitsiToken({
     roomName: session.roomName,
+    participantId: crypto.randomUUID(),
     name: displayName,
     moderator,
     expiresAt: new Date(ends),
   });
-  if (studentId) {
-    await OnlineSessionAttendance.findOneAndUpdate(
-      { session: session._id, student: studentId },
-      {
-        $set: { status: 'joined', joinedAt: new Date(), source: 'join', markedBy: req.user._id },
-        $unset: { leftAt: 1 },
-      },
-      { upsert: true, new: true },
-    );
+  if (session.provider !== 'jaas') {
+    await OnlineSession.updateOne({ _id: session._id }, { provider: 'jaas' });
   }
   await recordAudit({
     req,
-    action: 'ONLINE_SESSION_JOINED',
+    action: 'ONLINE_SESSION_TOKEN_ISSUED',
     resourceType: 'OnlineSession',
     resourceId: session._id,
     details: { student: studentId, role: req.user.role },
   });
+  res.set('Cache-Control', 'no-store');
+  const decoded = jwt.decode(token);
   return sendSuccess(res, {
-    joinUrl: buildJoinUrl({ roomName: session.roomName, token }),
-    provider: 'jitsi',
+    token,
+    appId: env.jitsi.appId,
+    roomName: buildJaasRoomName(session.roomName),
+    domain: jitsiStatus().domain,
+    provider: 'jaas',
     sessionId: session._id,
-    student: studentId,
-    expiresAt: new Date(Math.min(ends, now + 2 * 60 * 60 * 1000)),
+    expiresAt: new Date((decoded?.exp || 0) * 1000),
     recordingEnabled: false,
   });
 });
@@ -369,15 +406,7 @@ export const leaveSession = asyncHandler(async (req, res) => {
     const teacher = await teacherForUser(req.user._id);
     if (String(teacher._id) !== String(session.teacher)) throw forbidden('You do not manage this session');
   } else {
-    const studentId = req.body.student;
-    if (!studentId || !session.participants.map(String).includes(String(studentId))) {
-      throw forbidden('This child is not authorized for this session');
-    }
-    await OnlineSessionAttendance.findOneAndUpdate(
-      { session: session._id, student: studentId },
-      { $set: { leftAt: new Date(), status: 'left', markedBy: req.user._id } },
-      { upsert: true, new: true },
-    );
+    await authorizedChild(req, session);
   }
   await recordAudit({ req, action: 'ONLINE_SESSION_LEFT', resourceType: 'OnlineSession', resourceId: session._id });
   return sendSuccess(res, { left: true });
@@ -387,7 +416,7 @@ export const sessionAttendance = asyncHandler(async (req, res) => {
   if (!['admin', 'teacher'].includes(req.user.role)) throw forbidden();
   const session = await getAccessibleOnlineSession(req, req.params.id);
   await managerTeacher(req, session);
-  const records = await OnlineSessionAttendance.find({ session: session._id })
+  const records = await OnlineSessionAttendance.find({ session: session._id, source: 'manual' })
     .populate('student', 'firstName lastName admissionNumber')
     .lean();
   const byStudent = new Map(records.map((item) => [String(item.student?._id || item.student), item]));
@@ -397,10 +426,9 @@ export const sessionAttendance = asyncHandler(async (req, res) => {
     .lean();
   const rows = students.map((student) => byStudent.get(String(student._id)) || {
     student,
-    status: 'absent',
+    status: 'unrecorded',
     joinedAt: null,
     leftAt: null,
-    source: 'manual',
   });
   return sendSuccess(res, {
     sessionId: session._id,
@@ -431,6 +459,8 @@ export const recordSessionAttendance = asyncHandler(async (req, res) => {
         ...(req.body.status === 'joined' ? { joinedAt: new Date() } : {}),
         ...(req.body.status === 'left' ? { leftAt: new Date() } : {}),
       },
+      ...(req.body.status === 'absent' ? { $unset: { joinedAt: 1, leftAt: 1 } } : {}),
+      ...(req.body.status === 'joined' ? { $unset: { leftAt: 1 } } : {}),
     },
     { upsert: true, new: true, runValidators: true },
   );
@@ -461,8 +491,8 @@ export const sessionReport = asyncHandler(async (req, res) => {
   const rows = [];
   for (const session of sessions) {
     const [joined, left, announcements, materials] = await Promise.all([
-      OnlineSessionAttendance.countDocuments({ session: session._id, status: 'joined' }),
-      OnlineSessionAttendance.countDocuments({ session: session._id, status: 'left' }),
+      OnlineSessionAttendance.countDocuments({ session: session._id, status: 'joined', source: 'manual' }),
+      OnlineSessionAttendance.countDocuments({ session: session._id, status: 'left', source: 'manual' }),
       Promise.resolve(session.announcements?.length || 0),
       Promise.resolve(session.materials?.length || 0),
     ]);

@@ -315,7 +315,7 @@ Provider contract: POST `{ action: 'backup'\|'verify'\|'restore', backupId, reas
 ### Online Sessions (`/api/online-sessions`)
 | Method | Path | Roles | Body / Query / Notes |
 | --- | --- | --- | --- |
-| GET | `/online-sessions/provider` | all | `{ provider, configured, domain?, note }`; configuration-required note when Jitsi is unset |
+| GET | `/online-sessions/provider` | all | `{ provider, configured, domain?, note }`; configuration-required note when JaaS is unset |
 | GET | `/online-sessions` | all (scoped) | `status?`, `classId?`, `from?`, `to?`, pagination |
 | GET | `/online-sessions/reports` | admin, teacher | Same filters + pagination; join/leave/announcement/material counts |
 | GET | `/online-sessions/reports/export/pdf` | admin, teacher | Binary, max 300 sessions |
@@ -328,9 +328,9 @@ Provider contract: POST `{ action: 'backup'\|'verify'\|'restore', backupId, reas
 | POST | `/online-sessions/:id/end` | admin, teacher (manager) | `live` → `completed` |
 | POST | `/online-sessions/:id/announcements` | admin, teacher (manager) | `{ message }` (1–1000); active session only |
 | POST | `/online-sessions/:id/materials` | admin, teacher (manager) | `{ title, description?, url? }`; URL must be `http(s)` |
-| POST | `/online-sessions/:id/join` | teacher, parent + sensitive limiter | `{ student? }` (parent must supply an authorized participant); window starts 15 min before `startsAt`, closes at `endsAt`; returns short-lived signed `joinUrl` or **503** when unconfigured |
+| POST | `/online-sessions/:id/join` | teacher, parent + sensitive limiter | `{ student? }` (parent must supply a linked, rostered participant); window starts 15 min before `startsAt`, closes at `endsAt`; returns an in-memory-use `token`, `appId`, exact `roomName`, `domain`, `expiresAt`, or **503** when unconfigured |
 | POST | `/online-sessions/:id/leave` | teacher, parent | `{ student? }` for parents; records `leftAt`/`status: left` |
 | GET | `/online-sessions/:id/attendance` | admin, teacher (manager) | Rows for all participants (absent defaults); `separateFromPhysicalAttendance: true` |
 | POST | `/online-sessions/:id/attendance` | admin, teacher (manager) | `{ student, status: joined\|left\|absent, notes? }`; participant only, manual source |
 
-Online participation is stored in `OnlineSessionAttendance`; it never marks physical `Attendance` or Sabaq reports complete. Recording is disabled in the Jitsi token. Do not treat a scheduled session as live video unless Jitsi is configured and verified in the target environment.
+Online participation is stored in `OnlineSessionAttendance`; issuing a token does not create an attendance record and it never marks physical `Attendance` or Sabaq reports complete. JaaS recording is disabled. Do not treat a scheduled session as live video unless JaaS is configured and verified in the target environment.

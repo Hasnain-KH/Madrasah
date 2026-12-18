@@ -49,7 +49,7 @@ export async function accessibleStudentIdsForUser(req) {
   }
   if (req.user.role === 'parent') {
     const parent = await parentProfileForUser(req.user._id);
-    if (!parent) return [];
+    if (!parent?.isActive) return [];
     return (
       await StudentGuardian.find({ parent: parent._id, isActive: true }).select('student').lean()
     ).map((item) => item.student);
@@ -81,11 +81,11 @@ export async function getAccessibleOnlineSession(req, sessionId) {
   if (!mongoose.isValidObjectId(sessionId)) throw notFound('Session not found');
   let session;
   if (req.user.role === 'admin') {
-    session = await OnlineSession.findById(sessionId).lean();
+    session = await OnlineSession.findById(sessionId);
   } else if (req.user.role === 'teacher') {
     const teacher = await teacherProfileForUser(req.user._id);
     if (!teacher) throw forbidden('Teacher profile not found');
-    session = await OnlineSession.findOne({ _id: sessionId, teacher: teacher._id }).lean();
+    session = await OnlineSession.findOne({ _id: sessionId, teacher: teacher._id });
   } else if (req.user.role === 'parent') {
     const studentIds = await accessibleStudentIdsForUser(req);
     const children = await Student.find({ _id: { $in: studentIds } }).select('currentClass').lean();

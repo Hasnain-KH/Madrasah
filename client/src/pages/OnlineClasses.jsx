@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
-  CalendarClock, ClipboardList, Download, ExternalLink, Eye, LogIn, LogOut,
+  CalendarClock, ClipboardList, Download, Eye, LogIn, LogOut,
   Megaphone, Pencil, Play, Plus, RefreshCw, Send, Square, VideoOff,
 } from 'lucide-react';
 import * as api from '../api/client.js';
+import JaasMeeting from '../components/JaasMeeting.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useI18n } from '../context/I18nContext.jsx';
 import {
@@ -97,6 +98,7 @@ export default function OnlineClasses() {
     joined: t('onlineJoined'),
     left: t('onlineLeft'),
     absent: t('absent'),
+    unrecorded: t('notRecorded'),
   }[status] || status || '—');
   const nameOf = (id) => {
     const teacher = teachers.find((item) => String(item._id) === String(id));
@@ -105,7 +107,7 @@ export default function OnlineClasses() {
   const studentName = (student) => student
     ? `${student.firstName || ''} ${student.lastName || ''}`.trim() || student.admissionNumber
     : '—';
-  const canJoinSession = (row) => Boolean(provider?.configured && row?.provider !== 'unconfigured');
+  const canJoinSession = (row) => Boolean(provider?.configured && ['scheduled', 'live'].includes(row?.status));
   const ownTeacher = role === 'teacher'
     ? teachers.find((item) => String(item.user) === String(user?._id))
     : null;
@@ -246,8 +248,8 @@ export default function OnlineClasses() {
         subject: form.subject.trim() || undefined,
         class: form.class,
         teacher: form.teacher,
-        startsAt: form.startsAt,
-        endsAt: form.endsAt,
+        startsAt: new Date(form.startsAt).toISOString(),
+        endsAt: new Date(form.endsAt).toISOString(),
         academicYear: form.academicYear.trim() || undefined,
         participants: form.participants.map(String),
       };
@@ -277,11 +279,11 @@ export default function OnlineClasses() {
     setJoinError(null);
     try {
       const data = await api.post(`/online-sessions/${row._id}/join`, role === 'parent' ? { student: joinStudent } : {});
-      if (!data?.joinUrl) {
+      if (!data?.token || !data?.appId || !data?.roomName) {
         setJoinError({ title: t('configurationRequired'), message: t('configurationRequired') });
         return;
       }
-      setJoinInfo(data);
+      setJoinInfo({ ...data, session: row });
       await load();
     } catch (err) {
       if (err?.response?.status === 503) {
@@ -362,8 +364,8 @@ export default function OnlineClasses() {
     setActionBusy(true);
     try {
       await api.post(`/online-sessions/${rescheduleTarget._id}/reschedule`, {
-        startsAt: rescheduleForm.startsAt,
-        endsAt: rescheduleForm.endsAt,
+        startsAt: new Date(rescheduleForm.startsAt).toISOString(),
+        endsAt: new Date(rescheduleForm.endsAt).toISOString(),
         reason: rescheduleForm.reason.trim(),
       });
       notify.success(t('updated'), t('onlineClasses'));
@@ -796,20 +798,19 @@ export default function OnlineClasses() {
         </ModalFooter>
       </Modal>
 
-      <Modal open={Boolean(joinInfo)} onClose={() => setJoinInfo(null)} title={t('joinClass')} description={t('joinUrl')}>
+      <Modal open={Boolean(joinInfo)} onClose={() => setJoinInfo(null)} title={t('joinClass')} description={joinInfo?.expiresAt ? `${t('meetingTokenExpires')}: ${formatDateTime(joinInfo.expiresAt)}` : undefined} wide>
         {joinInfo && (
-          <div className="space-y-4">
-            <a
-              className="btn-primary w-full break-all text-center"
-              href={joinInfo.joinUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              <ExternalLink className="h-4 w-4" /> {t('joinClass')}
-            </a>
-            <TextRow label={t('provider')} value={joinInfo.provider || '—'} />
-            <TextRow label={t('date')} value={formatDateTime(joinInfo.expiresAt)} />
-          </div>
+          <JaasMeeting
+            appId={joinInfo.appId}
+            roomName={joinInfo.roomName}
+            token={joinInfo.token}
+            expiresAt={joinInfo.expiresAt}
+            onRenew={() => {
+              setJoinInfo(null);
+              requestJoin(joinInfo.session);
+            }}
+            language={language}
+          />
         )}
         <ModalFooter>
           <button type="button" className="btn-secondary" onClick={() => setJoinInfo(null)}>{t('close')}</button>

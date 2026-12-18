@@ -70,7 +70,7 @@ Advanced modules are additive: they reuse `protect`/`authorize`, `validate`, `re
 
 ### Services added
 - `services/advancedAccess.js`: teacher/parent profile resolution, assigned-class checks, accessible student ids, conversation and online-session access, calendar audience checks.
-- `services/online.service.js`: Jitsi status, random room generation, server-side short-lived HS256 JWT signing and join URL construction; the API secret never leaves the server.
+- `services/online.service.js`: JaaS status, random room generation, server-side RS256 JWT signing and AppID-scoped IFrame room naming; the RSA private key never leaves the server.
 - `services/import.service.js`: workbook parsing/normalisation, validation via existing Zod student/teacher schemas, duplicate checks, preview/commit and template generation.
 - `services/timetable.service.js`: class/teacher overlap detection for active timetable entries.
 - Existing `audit.service.js`, `notification.service.js`, `document.service.js` and `report.service.js` are reused; no external delivery adapter was added.

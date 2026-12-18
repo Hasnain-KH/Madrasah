@@ -15,12 +15,22 @@ Import the same GitHub repository separately for each project. Set the Productio
 | --- | --- | --- |
 | Root Directory | `client` | `server` |
 | Framework Preset | Vite | Express |
-| Install Command | `npm install --workspace=client` | `npm install --workspace=server` |
+| Install Command | `npm ci --workspace=client --include=dev --include=optional` | `npm ci --workspace=server --omit=dev --include=optional` |
 | Build Command | `npm run build` | Framework auto-detection; no separate build script |
 | Output Directory | `dist` | Leave unset; Express is a Function |
-| Node.js | `22.x` (repository requires `>=20`) | `22.x` (repository requires `>=20`) |
+| Node.js | `22.x` (matches root `engines` and `.nvmrc`) | `22.x` (matches root `engines` and `.nvmrc`) |
 
 Enable **Include source files outside of the Root Directory** so Vercel can use the root npm workspace manifest and `package-lock.json`. Keep the single root lockfile; do not create per-project lockfiles. The workspace install commands follow Vercel's [monorepo install guidance](https://vercel.com/docs/monorepos).
+
+Keep optional dependencies enabled. The frontend needs Vite from devDependencies. The server needs the native sharp package at runtime. Check the root lockfile, the install log and the build cache if Rollup reports a missing native binary. For Linux x64 with glibc, the installed @rollup/rollup-linux-x64-gnu version must equal the version of rollup. Never make a platform-specific binary mandatory.
+
+### Preview verification for online classes
+
+1. Select the reviewed branch for Preview. Use an isolated backend database and synthetic accounts. Check that the four existing JaaS settings are scoped to the backend Preview environment. Allow the exact frontend Preview origin in backend CORS.
+2. Set the frontend Preview VITE_API_URL to the backend Preview origin plus /api. The Production value for this application is https://madrasah-teal.vercel.app/api. Vite embeds this value at build time.
+3. In each Vercel project open Deployments, choose the reviewed commit, select Redeploy and clear Use existing Build Cache. Check the backend first, then the frontend. Confirm Node 22.x and successful sharp and Rollup loading. Check a direct link to an authenticated class page after refresh.
+4. Use separate browser profiles for the assigned teacher and a linked parent. Have the teacher schedule a class and join from the app. Select the linked child in the parent profile. Check two-way audio and video, device denial and retry, teacher-only moderation, Urdu layout on a narrow screen, closing and rejoining. A different guardian must be denied access as that child.
+5. Check that signing a token leaves attendance unrecorded until an authorized user marks it. Keep all test identities and records in Preview. Only release after reviewing the results and rebuilding with the Production environment settings.
 
 The backend entrypoint is `server/src/server.js`. It exports the Express application for Vercel and starts a listener only when invoked directly by the existing local `npm start`/`npm run dev` scripts.
 
@@ -62,7 +72,7 @@ Feature-specific backend settings are optional, but set all values in each group
 | Names | Feature |
 | --- | --- |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Private profile-photo uploads; API key and secret stay on the backend. |
-| `JITSI_DOMAIN`, `JITSI_APP_ID`, `JITSI_API_SECRET` | Signed Jitsi meeting links; secret stays on the backend. |
+| `JITSI_DOMAIN`, `JITSI_APP_ID`, `JITSI_KEY_ID`, `JITSI_PRIVATE_KEY` | Optional JaaS RS256 meetings; configure in backend project only. |
 | `BACKUP_PROVIDER`, `BACKUP_WEBHOOK_URL`, `BACKUP_WEBHOOK_TOKEN` | External backup/verify/restore webhook; token stays on the backend. |
 | `ALLOW_RESTORE` | Leave false until a verified backup and controlled restore process are ready. |
 

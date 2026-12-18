@@ -80,9 +80,10 @@ These are read by `server/src/config/env.js` and listed as placeholders in `serv
 
 | Variable | Default (code) | Required | Description |
 | --- | --- | --- | --- |
-| `JITSI_DOMAIN` | empty | For live Jitsi | Hostname of a self-hosted Jitsi deployment, without scheme/path (the code strips these). Not exposed unless configured. |
-| `JITSI_APP_ID` | empty | For live Jitsi | Jitsi JWT app id, used as `iss`/`aud` in the short-lived HS256 token. |
-| `JITSI_API_SECRET` | empty | For live Jitsi | Jitsi JWT API secret. Used only on the server to sign tokens; never returned by the API or written to logs. |
+| `JITSI_DOMAIN` | `8x8.vc` in the example; otherwise empty | For live JaaS | Must be `8x8.vc`. Domain-only configuration leaves online classes disabled. |
+| `JITSI_APP_ID` | empty | For live JaaS | App ID from the JaaS Developer Console; public identifier used as the JWT `sub`. |
+| `JITSI_KEY_ID` | empty | For live JaaS | Full API Key ID (`<AppID>/<key suffix>`) from the Developer Console; written to the JWT `kid` header. |
+| `JITSI_PRIVATE_KEY` | empty | For live JaaS | RSA private key PEM, server-only. Preserve multiline PEM or encode line breaks as literal `\n`; never use a `VITE_` variable. |
 | `BACKUP_PROVIDER` | `none` | For backups | Only `webhook` is recognized. Any other value leaves backups unconfigured. |
 | `BACKUP_WEBHOOK_URL` | empty | For backups | HTTPS endpoint that performs the actual backup/verify/restore operation. |
 | `BACKUP_WEBHOOK_TOKEN` | empty | For backups | Bearer token sent to that endpoint. Never returned by `/api/backups/config`. |
@@ -91,12 +92,15 @@ These are read by `server/src/config/env.js` and listed as placeholders in `serv
 | `MADRASA_LOGO_URL` | empty | No | Optional logo URL for card/certificate data; no file upload is implemented. |
 | `MADRASA_ADDRESS` | empty | No | Optional address shown in branding data. |
 
-### Jitsi provider setup requirements
+### JaaS provider setup requirements
 
-- All three `JITSI_*` values must be set. Until then `/api/online-sessions/provider` reports `configured: false` and joining a session returns **503** with a configuration-required note; scheduling sessions still works.
-- The Jitsi deployment must accept HS256 JWTs signed with the same app id and secret. Room names are random (`mms-<hex>`) and stored server-side; no predictable public URL is published.
-- Tokens are short-lived (bounded by session end + 15 minutes and at most 2 hours) and disable recording, livestreaming, transcription, breakout rooms and file upload.
-- Do not claim live video is available until this external deployment exists and has been verified in the target environment.
+- Create an App ID and API key in the 8x8 JaaS Developer Console and download/save the private key when generated; 8x8 does not retain private keys for later retrieval. Set all four variables in the backend only. The API validates the RSA key and checks that the full key ID starts with the configured App ID.
+- Leave App ID, Key ID and private key empty to disable meetings. Scheduling remains available; `/api/online-sessions/provider` reports `configured: false` and join returns **503**. Partial credential configuration fails startup with a value-free configuration error.
+- JaaS JWTs use `RS256`, `aud=jitsi`, `iss=chat`, `sub=<AppID>`, the exact stored room (regex matching disabled), a per-token unique participant ID, a 30-second not-before clock tolerance and an expiry no later than 15 minutes or the session end. Moderator status comes only from the assigned teacher check. The token disables recording, livestreaming, transcription, calls, file upload and visitor listing.
+- The API returns the short-lived token only to an authenticated, authorized participant; it is held in React memory and passed directly to the JaaS IFrame API, never persisted in browser storage or included in a meeting URL.
+- For Vercel, add all credentials only to the backend project, separately for Preview and Production. Do not copy secrets into the frontend project, frontend environment, Git, logs, screenshots or issue reports. Use separate JaaS keys/credentials per environment where the provider account permits.
+- Numeric Developer Plan quotas are not stated in the official JWT/IFrame/API-key references. Verify the current account-specific quota and any concurrency limit in the JaaS Console before rollout; do not assume unlimited use. Monthly active users count distinct users active during a billing month, while concurrent participants count users connected at the same time. They are separate measures and are not interchangeable.
+- Official references: [JaaS JWT](https://developer.8x8.com/jaas/docs/api-keys-jwt/), [IFrame API](https://developer.8x8.com/jaas/docs/iframe-api-integration/), [API keys](https://developer.8x8.com/jaas/docs/jaas-console-api-keys/).
 
 ### Backup provider setup and webhook contract
 

@@ -145,7 +145,7 @@ Emails are fixed/defaulted in code; passwords are intentionally not reproduced h
 - **No lint script is configured** in root/server/client `package.json` (validation available: `npm test`, `npm run build`).
 - `client/dist/` is present in the workspace; rebuild as needed for deployment.
 - Client production builds may emit a Vite chunk-size warning (non-fatal).
-- **Jitsi is not activated by default**: without `JITSI_DOMAIN`, `JITSI_APP_ID` and `JITSI_API_SECRET`, online-session scheduling works but joining returns 503; do not claim live video is active. Tokens are server-signed, short-lived and have recording disabled.
+- **JaaS is not activated by default**: without `JITSI_APP_ID`, `JITSI_KEY_ID` and `JITSI_PRIVATE_KEY`, online-session scheduling works but joining returns 503. Configure `JITSI_DOMAIN=8x8.vc` and the other credentials on the backend only. Tokens are short-lived, exact-room RS256 JWTs; the IFrame API receives them in memory only. Do not claim live video is active until tested with synthetic users.
 - **Backup provider is not configured by default**: only `BACKUP_PROVIDER=webhook` plus URL/token enables provider calls; otherwise a backup records a failed outcome (502). Verify needs a succeeded backup; restore needs a verified backup, `ALLOW_RESTORE=true` and exact `RESTORE` confirmation. No backup download endpoint or bundled provider credentials exist.
 - **SMTP/SMS delivery is not implemented**: all advanced notifications are in-app only; no external email/SMS provider is included.
 - **Live Atlas/provider validation is not performed here**: prior test runs used an ephemeral in-memory MongoDB; real MongoDB connectivity, Jitsi meetings and webhook backups must be validated in the target environment.

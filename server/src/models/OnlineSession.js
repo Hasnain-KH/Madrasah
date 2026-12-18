@@ -48,7 +48,7 @@ const onlineSessionSchema = new mongoose.Schema(
     },
     // Random, non-predictable room id. It is only returned with a signed join token.
     roomName: { type: String, required: true, unique: true, trim: true, maxlength: 100 },
-    provider: { type: String, enum: ['jitsi', 'unconfigured'], default: 'unconfigured' },
+    provider: { type: String, enum: ['jaas', 'jitsi', 'unconfigured'], default: 'unconfigured' },
     recordingEnabled: { type: Boolean, default: false },
     participants: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Student' }], default: [] },
     announcements: { type: [announcementSchema], default: [] },

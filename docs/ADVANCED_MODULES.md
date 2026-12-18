@@ -65,7 +65,13 @@ ID cards include branding from `MADRASA_NAME` / `MADRASA_LOGO_URL` / `MADRASA_AD
 Download a template, upload `{ type, fileName, contentBase64 }`, review the preview (`rows`, `issues`, `summary`, `expiresAt`), then commit with `{ batchId, confirm: 'IMPORT' }`. See [templates and rules](#bulk-import-templates). Commit writes records one-by-one and reports per-row success/failure; already committed rows are not rolled back.
 
 ### Online Classes
-A session gets a random server-stored `roomName` (`mms-<hex>`). The create schema accepts an optional `teacher` id; teacher callers are always derived from the authenticated profile, while admin callers may specify an assigned teacher. A join call creates a server-signed short-lived HS256 Jitsi JWT; the secret never leaves the server. The join URL is returned **only** with that token, to the assigned teacher (moderator) or to a parent for a listed participant. Join opens 15 minutes before `startsAt` and closes at `endsAt`; tokens expire at the earlier of session end + 15 minutes and now + 2 hours. Recording, livestreaming, transcription, breakout rooms and file upload are disabled in the token. Participation is stored in `OnlineSessionAttendance` with `separateFromPhysicalAttendance: true`; it never marks physical `Attendance` or Sabaq reports complete.
+A session gets a cryptographically random server-stored `roomName` (`mms-<hex>`). Teacher callers are derived from the authenticated profile; admins may schedule only a teacher assigned to the selected class. The backend issues a per-participant RS256 JWT with an exact room restriction and a lifetime capped at 15 minutes and the session end. Only the assigned teacher gets the JaaS moderator claim; a parent receives a regular participant token only for a linked child listed in that session. The React client embeds the meeting with the official JaaS IFrame API and does not put JWTs in URLs or browser storage. Recording, livestreaming, transcription, calls, file upload and visitor listing are disabled. Issuing a token does not count as attendance: participation records must be marked by an authorized teacher/admin and remain separate from physical attendance.
+
+The JaaS integration is optional. Configure `JITSI_DOMAIN=8x8.vc`, `JITSI_APP_ID`, `JITSI_KEY_ID` and `JITSI_PRIVATE_KEY` on the backend only. Without credentials, schedules can still be managed but joining returns **503**. Existing stored `jitsi` sessions are upgraded to JaaS when a valid participant token is issued; no HS256 secret or anonymous fallback is supported.
+
+JaaS Developer Plan quotas are account-specific and numeric limits are not stated in the official JWT, IFrame or API-key references linked here. Check the current Developer Console quotas and concurrency limits before enabling the feature. Monthly active users are distinct participants active over the billing month; concurrent participants are those connected simultaneously. These are different usage measures, and this integration does not bypass provider quotas. Do not enable premium capabilities.
+
+Official references: [JaaS JWT](https://developer.8x8.com/jaas/docs/api-keys-jwt/), [IFrame API](https://developer.8x8.com/jaas/docs/iframe-api-integration/), [API keys](https://developer.8x8.com/jaas/docs/jaas-console-api-keys/).
 
 ## Bulk Import Templates
 
@@ -95,7 +101,7 @@ Rules: verification requires `status: 'succeeded'`; restore requires `status: 'v
 
 See [Environment Variables](ENVIRONMENT_VARIABLES.md) for `JITSI_*`, `BACKUP_*`, `ALLOW_RESTORE` and `MADRASA_*`. Both external integrations are opt-in:
 
-- **Jitsi**: requires a self-hosted Jitsi deployment using JWT auth with the same app id/secret; `JITSI_DOMAIN` should be a hostname without scheme/path. Until all three values are present, `/api/online-sessions/provider` reports `configured: false` and join returns **503** with a configuration-required note. Do not claim live video is active.
+- **JaaS**: set `JITSI_DOMAIN=8x8.vc`, App ID, full API Key ID and RSA private key in the backend only. Startup validates key type and Key ID/App ID pairing. Without all credentials, `/api/online-sessions/provider` reports `configured: false` and join returns **503**. The official integration uses RS256; no self-hosted HS256 or anonymous fallback is used.
 - **Backups**: only `BACKUP_PROVIDER=webhook` is recognized; the provider must implement the contract above. No provider credentials or example secrets are included. Restore is disabled by default.
 - **Notifications**: in-app only. No SMTP/SMS provider is implemented.
 

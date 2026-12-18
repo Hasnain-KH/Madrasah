@@ -132,10 +132,11 @@ MADRASA_NAME=<display name>
 MADRASA_LOGO_URL=<https URL or empty>
 MADRASA_ADDRESS=<address or empty>
 
-# Online classes (all three required; otherwise join returns 503)
-JITSI_DOMAIN=<jitsi.example.org>
-JITSI_APP_ID=<app id>
-JITSI_API_SECRET=<server-only secret>
+# Online classes (optional; all four required to enable JaaS)
+JITSI_DOMAIN=8x8.vc
+JITSI_APP_ID=<JaaS App ID>
+JITSI_KEY_ID=<full AppID/key-suffix ID>
+JITSI_PRIVATE_KEY=<server-only RSA PEM>
 
 # Backups (only webhook is recognized; unconfigured backup returns 502)
 BACKUP_PROVIDER=webhook
@@ -145,7 +146,7 @@ ALLOW_RESTORE=false
 ```
 
 - **Reverse proxy / CORS / JWT**: terminate TLS at the proxy, forward `/api` to the Node process, keep `CORS_ORIGINS` as an explicit list of HTTPS frontend origins (never `*` in production), serve the SPA with `index.html` fallback, and inject the same strong `JWT_SECRET` on every API instance. `TRUST_PROXY_HOPS` defaults to one in production (zero for local direct development); verify it against the actual proxy chain.
-- **Jitsi**: only enable after a self-hosted Jitsi deployment is configured to accept HS256 JWTs with the same `JITSI_APP_ID`/`JITSI_API_SECRET` and a matching domain. Room names are random and server-stored; join URLs are returned with short-lived signed tokens only. Recording/livestreaming/transcription are disabled. Do not advertise live video until verified in the target environment.
+- **JaaS**: use the App ID, full API Key ID and downloaded RSA private key from the 8x8 Developer Console. Set them only in backend Vercel environment variables (separate Preview/Production values). The API issues RS256 exact-room JWTs; keys never reach the frontend. Without credentials, scheduling works and join returns 503. Do not advertise live video until a synthetic-user meeting is verified in the target environment. See the [JaaS setup](ENVIRONMENT_VARIABLES.md#jaas-provider-setup-requirements).
 - **Backups**: the API only records outcomes. The webhook provider must POST-handle `{ action: 'backup'|'verify'|'restore', backupId, reason?/checksum? }` with the configured bearer token and return `{ ok: true, checksum?, sizeBytes? }` (15 s timeout). Keep `ALLOW_RESTORE=false` until an operator intentionally enables it; restore additionally requires a verified backup and exact `RESTORE` confirmation. There is no download endpoint. Failed/unconfigured backups return 502, not success.
 - **Sensitive rate limits**: `sensitiveLimiter` applies to promotion commit, certificate issue, backup create/verify/restore, import preview/commit and online-session join (`max(5, floor(RATE_LIMIT_MAX / 10))` per window). Tune `RATE_LIMIT_MAX`/`RATE_LIMIT_WINDOW_MS` for expected traffic; verify the limiter in a non-test environment because tests disable it.
 - **Monitoring**: watch audit logs at `/api/audit` (admin only) for `BACKUP_FAILED`, `RESTORE_FAILED`, `STUDENTS_PROMOTED`, `IMPORT_COMMITTED`, `CERTIFICATE_*`, `ONLINE_*` and conversation moderation actions. Audit writes are best-effort, so also collect application stdout/stderr and provider-side logs. Monitor failed backup records and in-app `backup_failed` notifications.
