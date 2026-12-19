@@ -11,6 +11,7 @@ import {
   post,
 } from './helpers.js';
 import { buildDateFilter } from '../src/utils/http.js';
+import { AttendancePolicy } from '../src/models/AttendancePolicy.js';
 
 function utcDay(offset = 0) {
   const now = new Date();
@@ -109,6 +110,28 @@ function sessionPayload(title, f, overrides = {}) {
 }
 
 describe('Advanced calculations and join rules', () => {
+  it('initializes the global absence policy once during concurrent first visits', async () => {
+    const admin = await createUser({ name: 'Policy Admin', email: 'policy-admin@example.test' });
+    const session = await authAs(admin);
+    await AttendancePolicy.init();
+    const url = '/api/attendance-insights/policy';
+    const reads = () => Promise.all(Array.from({ length: 6 }, () => get(url, session)));
+    const first = await reads();
+    expect(first.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    const initial = first[0].body.data;
+    expect(initial).toMatchObject({ scopeKey: 'global', absenceThreshold: 3, windowDays: 30 });
+    for (const r of first) expect(r.body.data._id).toBe(initial._id);
+    const changed = await patch(url, session).send({ absenceThreshold: 5, notifyParents: false });
+    expect(changed.status).toBe(200);
+    for (const r of await reads()) {
+      expect(r.status).toBe(200);
+      expect(r.body.data).toMatchObject({
+        _id: initial._id, absenceThreshold: 5, notifyParents: false, updatedAt: changed.body.data.updatedAt,
+      });
+    }
+    expect(await AttendancePolicy.countDocuments({ scopeKey: 'global' })).toBe(1);
+  });
+
   it('uses UTC end-of-day boundaries for date-only report ranges', () => {
     const date = utcDay();
     const filter = buildDateFilter({ from: date, to: date });

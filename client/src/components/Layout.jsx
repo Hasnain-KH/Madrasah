@@ -370,10 +370,10 @@ function Topbar({ onMenu }) {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-2">
-                            <span className="truncate text-sm font-bold text-ink-800">{item.title}</span>
+                            <span className="truncate text-sm font-bold text-ink-800">{item.type?.startsWith('para_test_') ? t('examNotice') : item.title}</span>
                             {!item.isRead && <span className="h-2 w-2 shrink-0 rounded-full bg-brand-600" aria-hidden="true" />}
                           </span>
-                          <span className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-500">{item.message}</span>
+                          <span className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-500">{item.type?.startsWith('para_test_') ? t(item.type==='para_test_published'?'resultNotice':'scheduleNotice') : item.message}</span>
                         </span>
                       </button>
                     );
@@ -437,13 +437,14 @@ function Topbar({ onMenu }) {
 }
 
 export default function Layout() {
+  const paraCenter = useLocation().pathname.endsWith('/para');
   const [open, setOpen] = useState(false);
   const closeSidebar = useCallback(() => setOpen(false), []);
 
   return (
-    <div className="min-h-screen bg-canvas">
+    <div className={'min-h-screen bg-canvas' + (paraCenter ? ' para-shell' : '')}>
       <Sidebar open={open} onClose={closeSidebar} />
-      <div className="lg:ps-[272px] rtl:lg:pe-[272px] rtl:lg:ps-0">
+      <div className={paraCenter ? 'para-shell-content lg:ps-[272px]' : 'lg:ps-[272px] rtl:lg:pe-[272px] rtl:lg:ps-0'}>
         <Topbar onMenu={() => setOpen(true)} />
         <main className="page-shell">
           <Outlet />

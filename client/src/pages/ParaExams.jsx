@@ -1,455 +1,487 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, CheckCircle2, ClipboardCheck, Clock3, GraduationCap,
-  Inbox, Pencil, Plus, Search, SlidersHorizontal, UserRound,
+  BookOpenCheck,
+  CalendarPlus,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  FileText,
+  Moon,
+  Plus,
+  Printer,
+  RefreshCw,
+  Settings2,
+  Sun,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
-import * as api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { useI18n } from '../context/I18nContext.jsx';
-import {
-  Badge, Card, DataTable, ErrorState, Field, InlineNote, Modal, ModalFooter,
-  PageHeader, StatCard, Tabs, Toolbar,
-} from '../components/Ui.jsx';
-import notify, { messageOf } from '../utils/feedback.js';
+import * as api from '../api/client.js';
+import notify from '../utils/feedback.js';
+import { filterRows, id, loadCenter, name, sequence, useWords } from './para/core.js';
+import { usePreferences } from './para/feedback.js';
+import { Filters, Metrics, StudentLine } from './para/Queue.jsx';
+import Schedule from './para/Schedule.jsx';
+import Exam from './para/Exam.jsx';
+import { Progress, Report } from './para/History.jsx';
+import './para/center.css';
+import './para/surface.css';
+import './para/report.css';
+
+const icons = { queue: ClipboardList, assignments: CalendarPlus, progress: BookOpenCheck, reports: FileText };
+const empty = { tests: [], students: [], completions: [], examiners: [] };
 
 export default function ParaExams() {
-  const { role, user } = useAuth();
-  const { t } = useI18n();
-  const isStaff = role === 'admin' || role === 'teacher';
-  const examinerId = user?.profileRef ? String(user.profileRef) : null;
-  const isAssignedExaminer = (row) =>
-    Boolean(examinerId && String(row.examiner?._id || row.examiner) === examinerId);
-  const [tab, setTab] = useState('tests');
-  const [completions, setCompletions] = useState([]);
-  const [tests, setTests] = useState([]);
-  const [students, setStudents] = useState([]);
-  const [teachers, setTeachers] = useState([]);
-  const [filters, setFilters] = useState({ search: '', status: '' });
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [completionModal, setCompletionModal] = useState(false);
-  const [scheduleModal, setScheduleModal] = useState(null);
-  const [resultModal, setResultModal] = useState(null);
-  const [savingCompletion, setSavingCompletion] = useState(false);
-  const [savingSchedule, setSavingSchedule] = useState(false);
-  const [savingResult, setSavingResult] = useState(false);
-
-  const [completionForm, setCompletionForm] = useState({ student: '', paraNumber: 1, completionDate: new Date().toISOString().slice(0, 10), notes: '' });
-  const [scheduleForm, setScheduleForm] = useState({ examiner: '', examDate: new Date().toISOString().slice(0, 10) });
-  const [resultForm, setResultForm] = useState({ totalMarks: 100, obtainedMarks: '', mistakes: '', performanceRating: 4, result: 'pass', remarks: '', nextRecommendation: '' });
-
-  const load = async () => {
-    setError(null);
-    setLoading(true);
+  const { user, role } = useAuth();
+  return <Center key={user?._id || user?.id || role} role={role} />;
+}
+function Center({ role }) {
+  const admin = role === 'admin';
+  const parent = role === 'parent';
+  const { w, l, t } = useWords();
+  const [prefs, prefer] = usePreferences();
+  const [data, store] = useState(empty);
+  const [tab, switchTo] = useState(parent ? 'progress' : 'queue');
+  const [filters, filter] = useState({});
+  const [selected, select] = useState([]);
+  const [page, turn] = useState(0);
+  const [focus, show] = useState(null);
+  const [editor, edit] = useState(null);
+  const [focused, setFocused] = useState(false);
+  const [action, manage] = useState(null);
+  const [report, print] = useState(null);
+  const [loading, load] = useState(true);
+  const [error, fail] = useState(false);
+  const [inQueue, onlyMine] = useState(true);
+  const [options, toggle] = useState(false);
+  const [saved, receipt] = useState(false);
+  const [opening, starting] = useState(false);
+  const request = useRef();
+  const sequenceId = useRef(0);
+  const pending = useRef(false);
+  const details = tab === 'progress' || tab === 'reports';
+  async function refresh() {
+    request.current?.abort();
+    const c = new AbortController();
+    request.current = c;
+    fail(false);
+    load(true);
     try {
-      const [completionResponse, testResponse] = await Promise.all([
-        api.get('/para/completions?limit=200'),
-        api.get('/para/tests?limit=200'),
-      ]);
-      setCompletions(completionResponse.data || completionResponse);
-      setTests(testResponse.data || testResponse);
-    } catch (err) {
-      setError(err);
+      const next = await loadCenter(c.signal, details);
+      if (!c.signal.aborted) {
+        store(next);
+        return next;
+      }
+    } catch {
+      if (!c.signal.aborted) fail(true);
     } finally {
-      setLoading(false);
+      if (!c.signal.aborted) load(false);
     }
-  };
-  useEffect(() => { load(); }, []);
+  }
   useEffect(() => {
-    if (!isStaff) return;
-    api.get('/students?limit=200').then((r) => setStudents(r.data || r)).catch(() => {});
-    api.get('/teachers?limit=200').then((r) => setTeachers((r.data || r).filter((item) => item.isExaminer))).catch(() => {});
-  }, [isStaff]);
-
-  const recordCompletion = async (event) => {
-    event.preventDefault();
-    if (savingCompletion) return;
-    setSavingCompletion(true);
-    try {
-      await api.post('/para/completions', completionForm);
-      notify.success(t('completionRecorded'));
-      setCompletionModal(false);
-      load();
-    } catch (err) {
-      notify.error(t('actionFailed'), messageOf(err, 'Could not record completion'));
-    } finally {
-      setSavingCompletion(false);
+    refresh();
+    return () => request.current?.abort();
+  }, [details]);
+  const { tests, students, completions, examiners, examinerId, school } = data;
+  const roster = useMemo(() => new Map(students.map((s) => [s._id, s])), [students]);
+  const perCompletion = useMemo(() => {
+    const map = new Map();
+    for (const item of tests) {
+      const list = map.get(item.paraCompletion) || [];
+      list.push(item);
+      map.set(item.paraCompletion, list);
     }
-  };
-
-  const schedule = async (event) => {
-    event.preventDefault();
-    if (savingSchedule || !scheduleModal) return;
-    setSavingSchedule(true);
-    try {
-      await api.post(`/para/completions/${scheduleModal._id}/schedule-test`, scheduleForm);
-      notify.success(t('examinerAssigned'));
-      setScheduleModal(null);
-      load();
-    } catch (err) {
-      notify.error(t('actionFailed'), messageOf(err, 'Could not schedule exam'));
-    } finally {
-      setSavingSchedule(false);
-    }
-  };
-
-  const submitResult = async (event) => {
-    event.preventDefault();
-    if (savingResult || !resultModal) return;
-    setSavingResult(true);
-    try {
-      await api.post(`/para/tests/${resultModal._id}/result`, {
-        ...resultForm,
-        totalMarks: Number(resultForm.totalMarks),
-        obtainedMarks: Number(resultForm.obtainedMarks),
-        performanceRating: Number(resultForm.performanceRating),
-      });
-      notify.success(t('resultPublished'));
-      setResultModal(null);
-      load();
-    } catch (err) {
-      notify.error(t('actionFailed'), messageOf(err, 'Could not submit result'));
-    } finally {
-      setSavingResult(false);
-    }
-  };
-
-  const matchesFilters = (row, searchable) => {
-    const query = filters.search.trim().toLowerCase();
-    const matchesSearch = !query || searchable.some((value) => String(value ?? '').toLowerCase().includes(query));
-    const matchesStatus = !filters.status || row.status === filters.status;
-    return matchesSearch && matchesStatus;
-  };
-
-  const visibleCompletions = completions.filter((row) => matchesFilters(row, [
-    `Para ${row.paraNumber}`, row.student?.firstName, row.student?.lastName, row.student?.admissionNumber,
-  ]));
-  const visibleTests = tests.filter((row) => matchesFilters(row, [
-    `Para ${row.paraNumber}`, row.student?.firstName, row.student?.lastName,
-    row.student?.admissionNumber, row.examiner?.name,
-  ]));
-
-  const studentCell = (row) => (
-    <div className="flex min-w-0 items-center gap-3">
-      <span className="icon-tile h-9 w-9 bg-brand-50 text-brand-700"><UserRound className="h-4 w-4" /></span>
-      <div className="min-w-0">
-        <p className="font-semibold text-ink-800">{row.student?.firstName || ''} {row.student?.lastName || ''}</p>
-        <p className="text-xs text-ink-500">{row.student?.admissionNumber}</p>
-      </div>
-    </div>
+    return map;
+  }, [tests]);
+  const records = useMemo(
+    () =>
+      completions
+        .map((c) => ({
+          ...c,
+          student: roster.get(c.student),
+          examiner: perCompletion.get(c._id)?.find((x) => x._id === c.latestTest)?.examiner,
+        }))
+        .filter((c) => c.student)
+        .sort((a, b) => b.completionDate.localeCompare(a.completionDate)),
+    [completions, roster, perCompletion],
   );
-
-  const completionColumns = [
-    {
-      key: 'paraNumber', header: t('paraCompletion'),
-      render: (row) => (
-        <span className="flex items-center gap-2 font-semibold text-ink-800">
-          <span className="icon-tile h-9 w-9 bg-brand-50 text-brand-700"><GraduationCap className="h-4 w-4" /></span>
-          {t('para')} {row.paraNumber}
-        </span>
-      ),
-    },
-    { key: 'student', header: t('students'), render: studentCell },
-    {
-      key: 'completionDate', header: t('date'),
-      render: (row) => new Date(row.completionDate).toLocaleDateString(),
-    },
-    { key: 'recordedBy', header: t('recordedBy'), render: (row) => row.recordedBy?.name || '—' },
-    { key: 'status', header: t('status'), render: (row) => <Badge value={row.status} /> },
-    {
-      key: 'actions', header: t('actions'),
-      render: (row) => (role === 'admin' ? (
-        <button type="button" className="btn-secondary btn-sm" onClick={() => setScheduleModal(row)}>
-          <CalendarDays className="h-3.5 w-3.5" /> {t('scheduleExam')}
-        </button>
-      ) : '—'),
-    },
-  ];
-
-  const testColumns = [
-    {
-      key: 'paraNumber', header: t('paraCompletion'),
-      render: (row) => (
-        <span className="flex items-center gap-2 font-semibold text-ink-800">
-          <span className="icon-tile h-9 w-9 bg-brand-50 text-brand-700"><GraduationCap className="h-4 w-4" /></span>
-          {t('para')} {row.paraNumber}
-        </span>
-      ),
-    },
-    { key: 'student', header: t('students'), render: studentCell },
-    { key: 'attemptNumber', header: t('attempt') },
-    {
-      key: 'examiner', header: t('examiner'),
-      render: (row) => row.examiner?.name || '—',
-    },
-    {
-      key: 'examDate', header: t('date'),
-      render: (row) => new Date(row.examDate).toLocaleDateString(),
-    },
-    {
-      key: 'marks', header: t('marks'),
-      render: (row) => row.obtainedMarks != null ? `${row.obtainedMarks}/${row.totalMarks}` : '—',
-    },
-    { key: 'result', header: t('status'), render: (row) => <Badge value={row.result || row.status} /> },
-    {
-      key: 'actions', header: t('actions'),
-      render: (row) => (role === 'teacher' && row.status === 'scheduled' && isAssignedExaminer(row) ? (
-        <button type="button" className="btn-secondary btn-sm" disabled={savingResult} onClick={() => setResultModal(row)}>
-          <Pencil className="h-3.5 w-3.5" /> {t('submitResult')}
-        </button>
-      ) : <Badge value={row.status === 'scheduled' ? 'scheduled' : 'completed'} />),
-    },
-  ];
-
-  const statusOptions = tab === 'tests'
-    ? [{ value: 'scheduled', label: t('scheduled') }, { value: 'completed', label: t('completed') }]
-    : [
-      { value: 'pending_exam', label: t('pendingExam') },
-      { value: 'scheduled', label: t('scheduled') },
-      { value: 'passed', label: t('passed') },
-      { value: 'failed', label: t('failed') },
-    ];
-  const emptyState = tab === 'tests'
-    ? {
-      icon: ClipboardCheck,
-      title: t('noRecords'),
-      hint: t('paraFilterHint'),
+  const assignments = tab === 'assignments';
+  const canStart = (row) =>
+    role === 'teacher' && examinerId && id(row.examiner) === examinerId && row.status === 'scheduled';
+  const mine = examinerId && inQueue && tab === 'queue';
+  const source = assignments ? records : mine ? tests.filter(canStart) : tests;
+  const rows = filterRows(source, filters).sort((a, b) => {
+    if (assignments) return 0;
+    if (a.status === b.status) return a.status === 'scheduled' ? sequence(a, b) : sequence(b, a);
+    return a.status === 'scheduled' ? -1 : b.status === 'scheduled' ? 1 : 0;
+  });
+  const queue = rows.filter(canStart);
+  const chunk = rows.slice(page * 12, page * 12 + 12);
+  const targets = records.filter((row) => selected.includes(row._id));
+  const student = roster.get(focus?.student) || students[0];
+  const history = tests.filter((test) => id(test.student) === id(student));
+  const completionsForStudent = records.filter((row) => id(row.student) === id(student));
+  function changeTab(next) {
+    switchTo(next);
+    filter({});
+    turn(0);
+    select([]);
+    manage(null);
+    print(null);
+  }
+  async function start(test, position = 1) {
+    if (pending.current) return;
+    pending.current = true;
+    starting(true);
+    try {
+      const workspace = await api.get('/para/tests/' + test._id + '/workspace');
+      edit({ test, workspace, key: ++sequenceId.current, position });
+    } catch {
+      notify.error(w('Could not open test. Refresh the queue.', 'امتحان نہیں کھلا۔ فہرست تازہ کریں۔'));
+    } finally {
+      pending.current = false;
+      starting(false);
     }
-    : {
-      icon: Inbox,
-      title: t('noRecords'),
-      hint: t('paraEmptyCompletions'),
-    };
-
-  const scheduledTests = tests.filter((item) => item.status === 'scheduled').length;
-  const completedTests = tests.filter((item) => item.status === 'completed').length;
-
+  }
+  async function finish(result, next) {
+    const position = editor.position;
+    edit(null);
+    receipt(true);
+    turn(0);
+    const updated = await refresh();
+    if (next && updated) {
+      const eligible = filterRows(updated.tests, filters)
+        .filter((row) => row.status === 'scheduled' && id(row.examiner) === updated.examinerId)
+        .sort(sequence);
+      const nextTest = eligible.find((x) => id(x.student) !== id(result.student)) || eligible[0];
+      if (nextTest) return start(nextTest, position + 1);
+    }
+    setFocused(false);
+  }
+  useEffect(() => {
+    if (saved) {
+      const handle = setTimeout(() => receipt(false), 3500);
+      return () => clearTimeout(handle);
+    }
+  }, [saved]);
+  const individual = (test) => print({ tests: [test] });
+  const openAction = (mode, items) => {
+    manage({ mode, items });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+  const tabs = parent ? ['progress', 'queue', 'reports'] : ['queue', 'assignments', 'progress', 'reports'];
   return (
-    <div>
-      <PageHeader
-        title={t('paraExams')}
-        eyebrow={t('memorisationAssessment')}
-        subtitle={t('paraHint')}
-        icon={GraduationCap}
-      >
-        {role === 'teacher' && (
-          <button className="btn-primary" onClick={() => setCompletionModal(true)}>
-            <Plus className="h-4 w-4" /> {t('paraCompletion')}
+    <div className={'pc' + (prefs.dark ? ' night' : '') + (editor && focused ? ' pc-focus' : '')} aria-busy={loading || opening}>
+      <header className="pc-between pc-top">
+        <div className="pc-row">
+          <span className="pc-logo">
+            <BookOpenCheck />
+          </span>
+          <div>
+            <small>{w('Quran memorisation', 'حفظِ قرآن')}</small>
+            <h1>{t('paraExams')}</h1>
+          </div>
+        </div>
+        <div className="pc-row">
+          {!editor && !parent && !action && !report && (
+            <button className="pc-primary" onClick={() => openAction('record', [])}>
+              <Plus />
+              {t('paraCompletion')}
+            </button>
+          )}
+          <button
+            aria-label={w('Sound settings', 'آواز کی ترتیبات')}
+            aria-expanded={options}
+            onClick={() => toggle(!options)}
+          >
+            {prefs.sound ? <Volume2 /> : <VolumeX />}
+            <Settings2 />
           </button>
-        )}
-      </PageHeader>
-
-      <div className="mb-5 grid gap-4 sm:grid-cols-3">
-        <StatCard icon={GraduationCap} label={t('paraCompletions')} value={completions.length} />
-        <StatCard icon={Clock3} label={t('scheduledTests')} value={scheduledTests} tone="amber" />
-        <StatCard icon={CheckCircle2} label={t('completedTests')} value={completedTests} tone="sky" />
-      </div>
-
-      <Tabs
-        tabs={[{ key: 'tests', label: t('examResults') }, { key: 'completions', label: t('paraCompletions') }]}
-        active={tab}
-        onChange={(key) => { setTab(key); setFilters({ search: '', status: '' }); }}
-      />
-
-      <Card className="p-4 sm:p-5">
-        <Toolbar>
-          <div className="relative min-w-[200px] flex-1">
-            <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+          <button
+            aria-label={w('Change theme', 'رنگ تبدیل کریں')}
+            onClick={() => prefer({ dark: !prefs.dark })}
+          >
+            {prefs.dark ? <Sun /> : <Moon />}
+          </button>
+        </div>
+      </header>
+      {options && (
+        <section className="pc-card pc-between pc-enter">
+          <label className="pc-row">
             <input
-              className="input ps-9"
-              placeholder={t('paraSearchPlaceholder')}
-              aria-label={t('search')}
-              value={filters.search}
-              onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+              type="checkbox"
+              checked={!!prefs.sound}
+              onChange={(e) => prefer({ sound: e.target.checked })}
             />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 text-ink-400" />
-            <select
-              className="input w-full min-w-[180px] max-w-[200px]"
-              aria-label={t('status')}
-              value={filters.status}
-              onChange={(e) => setFilters({ ...filters, status: e.target.value })}
-            >
-              <option value="">{t('allStatuses')}</option>
-              {statusOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
-          </div>
-        </Toolbar>
-        {error ? <ErrorState message={messageOf(error, t('actionFailed'))} onRetry={load} /> : (
-          <DataTable
-            columns={tab === 'tests' ? testColumns : completionColumns}
-            rows={tab === 'tests' ? visibleTests : visibleCompletions}
-            loading={loading}
-            empty={emptyState}
-          />
-        )}
-      </Card>
-
-      <Modal
-        open={completionModal}
-        onClose={() => setCompletionModal(false)}
-        title={t('recordParaCompletion')}
-        description={t('paraCompletionDescription')}
-        wide
-      >
-        <form onSubmit={recordCompletion} className="grid gap-4 sm:grid-cols-2">
-          <Field label={t('student')} className="sm:col-span-2">
-            <select
-              className="input"
-              required
-              value={completionForm.student}
-              onChange={(e) => setCompletionForm({ ...completionForm, student: e.target.value })}
-            >
-              <option value="">{t('selectStudent')}</option>
-              {students.map((s) => <option key={s._id} value={s._id}>{s.firstName} {s.lastName} — {s.admissionNumber}</option>)}
-            </select>
-          </Field>
-          <Field label="Para number (1–30)">
+            {w('Sound effects', 'صوتی تاثرات')}
+          </label>
+          {admin && (
+            <label className="pc-row">
+              <input
+                type="checkbox"
+                disabled={!prefs.sound}
+                checked={!!prefs.warning}
+                onChange={(e) => prefer({ warning: e.target.checked })}
+              />
+              {w('Alert for partial assignments', 'جزوی تقرری پر صوتی اطلاع')}
+            </label>
+          )}
+          <label>
+            {w('Volume', 'آواز')}
             <input
-              className="input"
-              type="number"
-              min="1"
-              max="30"
-              required
-              value={completionForm.paraNumber}
-              onChange={(e) => setCompletionForm({ ...completionForm, paraNumber: Number(e.target.value) })}
-            />
-          </Field>
-          <Field label="Completion date">
-            <input
-              className="input"
-              type="date"
-              required
-              value={completionForm.completionDate}
-              onChange={(e) => setCompletionForm({ ...completionForm, completionDate: e.target.value })}
-            />
-          </Field>
-          <Field label="Notes" className="sm:col-span-2">
-            <textarea
-              className="textarea"
-              rows={2}
-              value={completionForm.notes}
-              onChange={(e) => setCompletionForm({ ...completionForm, notes: e.target.value })}
-            />
-          </Field>
-          <ModalFooter className="sm:col-span-2">
-            <button type="button" className="btn-secondary" onClick={() => setCompletionModal(false)}>{t('cancel')}</button>
-            <button type="submit" className="btn-primary" disabled={savingCompletion}>
-              {savingCompletion && <span className="animate-pulse">{t('loading')}</span>}
-              {!savingCompletion && t('save')}
-            </button>
-          </ModalFooter>
-        </form>
-      </Modal>
-
-      <Modal
-        open={Boolean(scheduleModal)}
-        onClose={() => setScheduleModal(null)}
-        title={`${t('scheduleExam')} — Para ${scheduleModal?.paraNumber || ''}`}
-        description={scheduleModal ? `${scheduleModal.student?.firstName || ''} ${scheduleModal.student?.lastName || ''}` : undefined}
-        wide
-      >
-        <form onSubmit={schedule} className="grid gap-4">
-          <Field label={t('authorizedExaminer')}>
-            <select
-              className="input"
-              required
-              value={scheduleForm.examiner}
-              onChange={(e) => setScheduleForm({ ...scheduleForm, examiner: e.target.value })}
-            >
-              <option value="">{t('selectExaminer')}</option>
-              {teachers.map((teacher) => <option key={teacher._id} value={teacher._id}>{teacher.name}</option>)}
-            </select>
-          </Field>
-          <Field label="Examination date">
-            <input
-              className="input"
-              type="date"
-              value={scheduleForm.examDate}
-              onChange={(e) => setScheduleForm({ ...scheduleForm, examDate: e.target.value })}
-            />
-          </Field>
-          <InlineNote icon={Clock3}>
-            Retests can be scheduled again from the same completion — previous results are never overwritten.
-          </InlineNote>
-          <ModalFooter>
-            <button type="button" className="btn-secondary" onClick={() => setScheduleModal(null)}>{t('cancel')}</button>
-            <button type="submit" className="btn-primary" disabled={savingSchedule}>
-              {savingSchedule && <span className="animate-pulse">{t('loading')}</span>}
-              {!savingSchedule && t('scheduleExam')}
-            </button>
-          </ModalFooter>
-        </form>
-      </Modal>
-
-      <Modal
-        open={Boolean(resultModal)}
-        onClose={() => setResultModal(null)}
-        title={`${t('submitResult')} — Para ${resultModal?.paraNumber || ''} (${t('attempt')} ${resultModal?.attemptNumber || ''})`}
-        description={resultModal ? `${resultModal.student?.firstName || ''} ${resultModal.student?.lastName || ''}` : undefined}
-        wide
-      >
-        <form onSubmit={submitResult} className="grid gap-4 sm:grid-cols-2">
-          <Field label="Total marks">
-            <input
-              className="input"
-              type="number"
-              min="1"
-              required
-              value={resultForm.totalMarks}
-              onChange={(e) => setResultForm({ ...resultForm, totalMarks: e.target.value })}
-            />
-          </Field>
-          <Field label="Obtained marks">
-            <input
-              className="input"
-              type="number"
+              type="range"
               min="0"
-              required
-              value={resultForm.obtainedMarks}
-              onChange={(e) => setResultForm({ ...resultForm, obtainedMarks: e.target.value })}
+              max="100"
+              value={prefs.volume ?? 35}
+              onChange={(e) => prefer({ volume: Number(e.target.value) })}
             />
-          </Field>
-          <Field label="Mistakes">
-            <input className="input" value={resultForm.mistakes} onChange={(e) => setResultForm({ ...resultForm, mistakes: e.target.value })} />
-          </Field>
-          <Field label="Performance rating (1–5)">
-            <input
-              className="input"
-              type="number"
-              min="1"
-              max="5"
-              value={resultForm.performanceRating}
-              onChange={(e) => setResultForm({ ...resultForm, performanceRating: e.target.value })}
+          </label>
+          <button onClick={() => prefer({ sound: false })}>
+            <VolumeX />
+            {w('Quiet mode', 'خاموشی')}
+          </button>
+        </section>
+      )}
+      {saved && (
+        <span className="pc-success" role="status">
+          <CheckCircle2 />
+          {w('Result saved', 'نتیجہ محفوظ ہو گیا')}
+        </span>
+      )}
+      {editor ? (
+        <Exam
+          key={editor.key}
+          {...editor}
+          focused={focused}
+          onFocusChange={(value) => {
+            toggle(false);
+            setFocused(value);
+          }}
+          soundOn={!!prefs.sound}
+          mute={() => prefer({sound:false})}
+          remaining={Math.max(queue.length - 1, 0)}
+          finish={finish}
+          reload={() => start(editor.test, editor.position)}
+          exit={() => {
+            setFocused(false);
+            edit(null);
+            refresh();
+          }}
+        />
+      ) : action ? (
+        <Schedule
+          {...{ students, examiners, tests, refresh }}
+          rows={action.items}
+          mode={action.mode}
+          close={() => {
+            manage(null);
+            select([]);
+          }}
+        />
+      ) : report ? (
+        <Report {...report} school={school} close={() => print(null)} />
+      ) : (
+        <>
+          {!parent && (
+            <Metrics
+              tests={examinerId && inQueue ? tests.filter((x) => id(x.examiner) === examinerId) : tests}
+              pending={
+                tests.filter(
+                  (x) =>
+                    x.result === 'fail' &&
+                    (!examinerId || !inQueue || id(x.examiner) === examinerId) &&
+                    !perCompletion
+                      .get(x.paraCompletion)
+                      ?.some((n) => n.attemptNumber > x.attemptNumber && n.status === 'completed'),
+                ).length
+              }
             />
-          </Field>
-          <Field label="Result">
-            <select className="input" value={resultForm.result} onChange={(e) => setResultForm({ ...resultForm, result: e.target.value })}>
-              <option value="pass">{t('pass')}</option>
-              <option value="fail">{t('fail')}</option>
-            </select>
-          </Field>
-          <Field label="Next recommendation">
-            <input className="input" value={resultForm.nextRecommendation} onChange={(e) => setResultForm({ ...resultForm, nextRecommendation: e.target.value })} />
-          </Field>
-          <Field label="Examiner remarks" className="sm:col-span-2">
-            <textarea
-              className="textarea"
-              rows={2}
-              value={resultForm.remarks}
-              onChange={(e) => setResultForm({ ...resultForm, remarks: e.target.value })}
-            />
-          </Field>
-          <ModalFooter className="sm:col-span-2">
-            <button type="button" className="btn-secondary" onClick={() => setResultModal(null)}>{t('cancel')}</button>
-            <button type="submit" className="btn-primary" disabled={savingResult}>
-              {savingResult && <span className="animate-pulse">{t('loading')}</span>}
-              {!savingResult && t('submitResult')}
+          )}
+          <nav className="pc-tabs" aria-label={t('paraExams')}>
+            {tabs.map((key) => {
+              const Icon = icons[key];
+              return (
+                <button key={key} aria-pressed={tab === key} onClick={() => changeTab(key)}>
+                  <Icon />
+                  {parent && key === 'queue' ? w('Tests', 'امتحانات') : l(key)}
+                </button>
+              );
+            })}
+            <button aria-label={w('Refresh', 'تازہ کریں')} onClick={refresh} disabled={loading}>
+              <RefreshCw />
             </button>
-          </ModalFooter>
-        </form>
-      </Modal>
+          </nav>
+          {error ? (
+            <div className="pc-error" role="alert">
+              {w('Unable to refresh.', 'تازہ معلومات دستیاب نہیں۔')}{' '}
+              <button onClick={refresh}>{w('Retry', 'دوبارہ کوشش')}</button>
+            </div>
+          ) : loading ? (
+            <div className="pc-loading" role="status">
+              {t('loading')}
+            </div>
+          ) : tab === 'progress' ? (
+            <div key={tab} className="pc-stack pc-enter">
+              <label>
+                {w('Student', 'طالب علم')}
+                <select value={id(student) || ''} onChange={(e) => show({ student: e.target.value })}>
+                  {students.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {name(s)} · {s.admissionNumber}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {student ? (
+                <Progress
+                  key={id(student)}
+                  student={student}
+                  tests={history}
+                  completions={completionsForStudent}
+                  initial={focus?.para}
+                  individual={individual}
+                  openReport={() => print({ tests: history, student, completions: completionsForStudent })}
+                />
+              ) : (
+                <p>{t('noRecords')}</p>
+              )}
+            </div>
+          ) : (
+            <section key={tab} className="pc-card pc-stack pc-enter">
+              <div className="pc-between">
+                <h2>
+                  {l(tab)} <span className="pc-total">{rows.length}</span>
+                </h2>
+                {examinerId && tab === 'queue' && (
+                  <label className="pc-row">
+                    <input
+                      type="checkbox"
+                      checked={inQueue}
+                      onChange={(e) => {
+                        onlyMine(e.target.checked);
+                        turn(0);
+                        filter({});
+                      }}
+                    />
+                    {w('My scheduled tests', 'میرے مقررہ امتحانات')}
+                  </label>
+                )}
+                {assignments && admin && (
+                  <div className="pc-row">
+                    <button
+                      onClick={() =>
+                        select(
+                          selected.length
+                            ? []
+                            : rows
+                                .filter((r) => r.status !== 'scheduled')
+                                .slice(0, 50)
+                                .map((x) => x._id),
+                        )
+                      }
+                    >
+                      {selected.length
+                        ? w('Clear selection', 'انتخاب ختم کریں')
+                        : w('Select eligible (up to 50)', 'اہل منتخب کریں (۵۰ تک)')}
+                    </button>
+                    <button
+                      className="pc-primary"
+                      disabled={!targets.length}
+                      onClick={() => openAction('assign', targets)}
+                    >
+                      {w('Assign examiner', 'ممتحن مقرر کریں')} · {selected.length}
+                    </button>
+                  </div>
+                )}
+                {tab === 'reports' && (
+                  <button
+                    className="pc-primary"
+                    disabled={!rows.length}
+                    onClick={() => print({ tests: rows })}
+                  >
+                    <Printer />
+                    {w('Preview report', 'رپورٹ دیکھیں')}
+                  </button>
+                )}
+              </div>
+              <Filters
+                rows={source}
+                filters={filters}
+                change={(patch) => {
+                  filter(patch ? { ...filters, ...patch } : {});
+                  turn(0);
+                  select([]);
+                }}
+                states={
+                  assignments
+                    ? ['pending_exam', 'scheduled', 'passed', 'failed']
+                    : ['scheduled', 'draft', 'completed', 'pass', 'fail', 'cancelled']
+                }
+              />
+              {!rows.length && (
+                <div className="pc-empty">
+                  <ClipboardList />
+                  {t('noRecords')}
+                </div>
+              )}
+              <div>
+                {chunk.map((row) => {
+                  const previous = perCompletion
+                    .get(assignments ? row._id : row.paraCompletion)
+                    ?.filter(
+                      (item) =>
+                        item.status === 'completed' &&
+                        (assignments || item.attemptNumber < row.attemptNumber),
+                    )
+                    .sort((a, b) => b.attemptNumber - a.attemptNumber)[0];
+                  return (
+                    <StudentLine
+                      key={row._id}
+                      {...{ row, previous, admin }}
+                      mode={tab}
+                      selected={selected.includes(row._id)}
+                      toggle={() =>
+                        select(
+                          selected.includes(row._id)
+                            ? selected.filter((x) => x !== row._id)
+                            : [...selected, row._id].slice(0, 50),
+                        )
+                      }
+                      open={() => start(row)}
+                      manage={openAction}
+                      canStart={tab === 'queue' && canStart(row)}
+                      history={
+                        tab === 'reports'
+                          ? () => individual(row)
+                          : roster.has(id(row.student))
+                            ? () => {
+                                show({ student: id(row.student), para: row.paraNumber });
+                                changeTab('progress');
+                              }
+                            : null
+                      }
+                    />
+                  );
+                })}
+              </div>
+              {rows.length > 12 && (
+                <div className="pc-between">
+                  <button disabled={!page} onClick={() => turn(page - 1)}>
+                    <ChevronLeft className="flip-x" />
+                    {w('Previous', 'پچھلا')}
+                  </button>
+                  {page + 1} / {Math.ceil(rows.length / 12)}
+                  <button disabled={(page + 1) * 12 >= rows.length} onClick={() => turn(page + 1)}>
+                    {w('Next', 'اگلا')}
+                    <ChevronRight className="flip-x" />
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+        </>
+      )}
     </div>
   );
 }

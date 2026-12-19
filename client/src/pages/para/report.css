@@ -1,0 +1,395 @@
+/* Shared result card, on-screen history and A4 print view. */
+.pc-attempt .pc-meta,
+.pc-scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.pc-attempt .pc-meta > div {
+  font-weight: 600;
+}
+.pc .pc-scores {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  background: var(--pc-tint);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.pc-scores > div {
+  padding: 12px;
+  border-inline-start: 1px solid var(--pc-line);
+}
+.pc-scores > div:first-child {
+  border: 0;
+}
+.pc-scores b {
+  display: inline-block;
+  font-size: 1.12rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.pc-attempt-title .pc-tag {
+  font-size: 0.9rem;
+  font-weight: 700;
+  padding: 6px 15px;
+}
+.pc-chart {
+  padding-top: 7px;
+}
+.pc-chart .pc-points {
+  font-size: 0.88rem;
+  color: var(--pc-muted);
+}
+.pc-points bdi {
+  font-weight: 750;
+  color: var(--pc-ink);
+}
+.pc-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--pc-line);
+  border-radius: 12px;
+  overflow: hidden;
+  margin-block: 10px;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.pc-table :is(th, td) {
+  padding: 7px 10px;
+  vertical-align: middle;
+  text-align: center;
+  border-block-end: 1px solid var(--pc-line);
+}
+.pc-table th:first-child {
+  text-align: start;
+  width: 60%;
+}
+.pc-table tbody th {
+  font-weight: 500;
+}
+.pc-table thead {
+  background: var(--pc-bg);
+  color: var(--pc-muted);
+}
+.pc-table tfoot {
+  background: var(--pc-bg);
+  font-weight: 700;
+}
+.pc-table tfoot :is(th, td) {
+  border: none;
+}
+.pc-table.pc-compare th:first-child {
+  width: 31%;
+}
+.pc-table .pc-better {
+  color: var(--pc-accent);
+  font-weight: 700;
+}
+.pc-table .pc-more {
+  color: var(--pc-warn);
+  font-weight: 700;
+}
+.pc-table.pc-compare tbody td:nth-child(3) {
+  font-weight: 700;
+}
+.pc-notes:empty {
+  display: none;
+}
+.pc-notes {
+  display: grid;
+  gap: 9px;
+}
+.pc .pc-notes h3 {
+  font-size: 0.86rem;
+  color: var(--pc-muted);
+}
+.pc-notes section {
+  border-inline-start: 3px solid var(--pc-line);
+  padding-inline-start: 12px;
+}
+.pc-notes p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pc .pc-brand {
+  background: #075a49;
+  border-radius: 16px;
+  color: white;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 20px;
+  border-block-end: 4px solid #a1cdb7;
+}
+.pc .pc-brand h2 {
+  color: inherit;
+  font-size: 1.42rem;
+  line-height: 1.5;
+}
+.pc .pc-brand small,
+.pc .pc-brand strong {
+  color: #daefe7;
+  font-weight: 500;
+}
+.pc .pc-brand img,
+.pc .pc-brand svg {
+  width: 52px;
+  height: 52px;
+  flex: none;
+}
+.pc .pc-brand img {
+  background: white;
+  border-radius: 11px;
+  object-fit: contain;
+  padding: 3px;
+}
+.pc .pc-brand .pc-row {
+  flex-wrap: nowrap;
+  gap: 15px;
+}
+.pc-report .pc-sign {
+  display: flex;
+  justify-content: space-between;
+  gap: 16%;
+  padding-block-start: 24px;
+  text-align: center;
+  color: var(--pc-muted);
+  margin-top: 14px;
+}
+.pc-sign > div {
+  border-top: 1px solid currentColor;
+  flex: 1;
+  padding-block-start: 7px;
+}
+.pc-report .pc-report-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 18px;
+}
+.pc-report-identity > div + div {
+  font-size: 0.8rem;
+  color: var(--pc-muted);
+}
+.pc-report .pc-meta {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.pc-report .pc-attempt {
+  border: 1px solid var(--pc-line);
+  padding: 16px;
+  border-radius: 16px;
+}
+.pc-report .pc-attempt-title {
+  padding-block: 6px;
+  border-block: 1px solid var(--pc-line);
+}
+.pc-report .pc-attempt-title > b {
+  color: var(--pc-accent);
+  font-size: 1.02rem;
+}
+.pc-report .pc-record {
+  margin-top: 2px;
+}
+[dir='rtl'] .pc .pc-brand h2 {
+  line-height: 2;
+}
+@media screen and (max-width: 760px) {
+  .pc-report .pc-meta,
+  .pc .pc-scores {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pc .pc-scores > div {
+    border: 0;
+    padding: 7px 9px;
+  }
+  .pc .pc-table {
+    font-size: 0.78rem;
+  }
+  .pc-table :is(th, td) {
+    padding: 7px 3px;
+  }
+  .pc-table.pc-compare th:first-child {
+    width: 28%;
+  }
+  .pc-report.pc-card,
+  .pc-report .pc-card,
+  .pc-report .pc-attempt {
+    padding: 9px;
+  }
+  .pc .pc-brand {
+    padding: 13px;
+  }
+  .pc .pc-brand h2 {
+    font-size: 1.08rem;
+  }
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm 14mm 13mm;
+  }
+  html:has(.pc-report),
+  body:has(.pc-report),
+  .para-shell:has(.pc-report),
+  .para-shell .pc.night:has(.pc-report) {
+    background: white !important;
+    color-scheme: light;
+  }
+  .pc .pc-report {
+    font-size: 9.5pt;
+    line-height: 1.4;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .pc .pc-brand {
+    padding: 12px 16px;
+    border-radius: 10px;
+    border-bottom-width: 3px;
+    break-after: avoid;
+    margin-bottom: 10px;
+  }
+  .pc .pc-brand h2 {
+    font-size: 15pt;
+  }
+  .pc .pc-brand strong {
+    font-size: 10pt;
+  }
+  .pc .pc-brand small {
+    max-width: 230px;
+    text-align: end;
+  }
+  .pc .pc-report small {
+    font-size: 8.5pt;
+  }
+  .pc-report .pc-meta {
+    gap: 8px;
+  }
+  .pc .pc-report h2 {
+    font-size: 12pt;
+  }
+  .pc .pc-report h3 {
+    font-size: 10pt;
+  }
+  .pc .pc-report .pc-stack {
+    gap: 4px;
+  }
+  .pc-report .pc-grid30 {
+    gap: 4px;
+  }
+  .pc .pc-report .pc-grid30 button {
+    min-height: 24px;
+    line-height: 1.2;
+    border-radius: 6px;
+    font-size: 8.5pt;
+  }
+  .pc .pc-report .pc-tag {
+    font-size: 8.5pt;
+    padding: 2px 8px;
+    line-height: 1.55;
+  }
+  .pc .pc-report .pc-record {
+    break-inside: avoid;
+    margin: 10px 0;
+  }
+  .pc .pc-report .pc-attempt {
+    padding: 12px 15px;
+    border-radius: 10px;
+  }
+  .pc-report .pc-attempt > * + * {
+    margin-block-start: 6px;
+  }
+  .pc-report .pc-report-identity {
+    break-after: avoid;
+  }
+  .pc-report .pc-attempt-title {
+    padding-block: 4px;
+  }
+  .pc-report .pc-attempt-title .pc-tag {
+    font-size: 10pt;
+    font-weight: 700;
+    border: 1px solid currentColor;
+    padding: 2px 16px;
+  }
+  .pc-report .pc-scores {
+    border: 1px solid var(--pc-line);
+  }
+  .pc-report .pc-scores > div {
+    padding: 6px 10px;
+  }
+  .pc-report .pc-scores b {
+    font-size: 11pt;
+  }
+  .pc-report .pc-chart {
+    break-inside: avoid;
+    padding-top: 0;
+  }
+  .pc-report .pc-table {
+    margin-block: 5px;
+    font-size: 9pt;
+  }
+  .pc-report .pc-table :is(th, td) {
+    padding: 4px 9px;
+  }
+  .pc-report .pc-notes {
+    gap: 5px;
+  }
+  .pc-report .pc-notes section,
+  .pc-report .pc-sign,
+  .pc-report .pc-meta,
+  .pc-report .pc-scores,
+  .pc-report .pc-grid30,
+  .pc-report tr {
+    break-inside: avoid;
+  }
+  .pc-report h3 {
+    break-after: avoid;
+  }
+  .pc-report .pc-sign {
+    break-before: avoid;
+    padding-block-start: 21px;
+    margin-top: 9px;
+  }
+  [dir='rtl'] .pc .pc-report {
+    line-height: 1.87;
+  }
+  [dir='rtl'] .pc .pc-report small {
+    line-height: 1.8;
+  }
+  [dir='rtl'] .pc .pc-report .pc-table :is(th, td) {
+    padding-block: 3px;
+  }
+  [dir='rtl'] .pc .pc-report .pc-tag {
+    line-height: 1.95;
+  }
+  /* A single result already has the full student identity on the result card. */
+  .pc-report.pc-single .pc-progress-heading {
+    display: none;
+  }
+  [dir='rtl'] .pc-report.pc-single .pc-attempt {
+    padding-block: 8px;
+  }
+  [dir='rtl'] .pc-report.pc-single .pc-attempt > * + * {
+    margin-block-start: 4px;
+  }
+  [dir='rtl'] .pc-report.pc-single .pc-scores > div {
+    padding-block: 4px;
+  }
+  [dir='rtl'] .pc .pc-report.pc-single .pc-table :is(th, td) {
+    padding-block: 2px;
+  }
+}
+@media print and (monochrome) {
+  .pc .pc-report * {
+    color: #121212 !important;
+    background: white !important;
+  }
+  .pc .pc-brand {
+    border: 1px solid #222;
+    border-bottom-width: 3px;
+  }
+}

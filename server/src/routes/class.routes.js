@@ -4,6 +4,7 @@ import { protect, authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import {
   classSchema,
+  patchFields,
   addTeachersSchema,
   enrollStudentsSchema,
   idParamSchema,
@@ -18,7 +19,7 @@ router.get('/:id/students', validate(idParamSchema, 'params'), controller.classS
 router.get('/:id/attendance', validate(idParamSchema, 'params'), controller.classAttendance);
 router.get('/:id/progress', validate(idParamSchema, 'params'), controller.classProgress);
 router.get('/:id', validate(idParamSchema, 'params'), controller.getClass);
-router.patch('/:id', authorize('admin'), validate(classSchema.partial()), controller.updateClass);
+router.patch('/:id', authorize('admin'), validate(patchFields(classSchema)), controller.updateClass);
 router.delete('/:id', authorize('admin'), validate(idParamSchema, 'params'), controller.deactivateClass);
 router.post('/:id/teachers', authorize('admin'), validate(addTeachersSchema), controller.addTeachers);
 router.delete('/:id/teachers/:teacherId', authorize('admin'), controller.removeTeacher);

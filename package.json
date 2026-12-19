@@ -23,5 +23,17 @@
   },
   "engines": {
     "node": "22.x"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1",
+      "archiver-utils": {
+        "glob": "14.0.9"
+      }
+    },
+    "nodemon": {
+      "minimatch": "11.0.18"
+    }
   }
 }

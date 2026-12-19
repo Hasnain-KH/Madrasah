@@ -113,13 +113,13 @@ export default function Notifications() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
-                        <span className="min-w-0 break-words font-semibold text-ink-800">{item.title}</span>
+                        <span className="min-w-0 break-words font-semibold text-ink-800">{item.type?.startsWith('para_test_') ? t('examNotice') : item.title}</span>
                         {!item.isRead && (
                           <span className="h-2 w-2 shrink-0 rounded-full bg-brand-500" aria-label={t('unread')} />
                         )}
                         <Badge value={item.type?.replaceAll('_', ' ')} />
                       </span>
-                      <span className="mt-1 block text-sm leading-relaxed text-ink-600">{item.message}</span>
+                      <span className="mt-1 block text-sm leading-relaxed text-ink-600">{item.type?.startsWith('para_test_') ? t(item.type==='para_test_published'?'resultNotice':'scheduleNotice') : item.message}</span>
                       <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-400">
                         <span>{new Date(item.createdAt).toLocaleString()}</span>
                         {!item.isRead && (

@@ -6,6 +6,14 @@ const optionalObjectId = objectId.optional();
 const phone = z.string().trim().min(5).max(20).optional().or(z.literal(''));
 const dateString = z.string().refine((value) => !Number.isNaN(new Date(value).getTime()), 'Invalid date');
 
+// Zod 4 applies defaults even inside optional fields. PATCH schemas must never
+// insert creation defaults for omitted permissions, participants or settings.
+export function patchFields(schema) {
+  return z.object(Object.fromEntries(Object.entries(schema.shape).map(([key, field]) => [
+    key, (field instanceof z.ZodDefault ? field.removeDefault() : field).optional(),
+  ])));
+}
+
 export const passwordSchema = z
   .string()
   .refine(isStrongPassword, 'Password must be at least 12 characters with upper/lowercase letters, a number, and a symbol; common passwords are not allowed');
@@ -158,10 +166,42 @@ export const paraCompletionSchema = z.object({
 export const scheduleTestSchema = z.object({
   examiner: objectId,
   examDate: dateString.optional(),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   notes: z.string().trim().max(500).optional().or(z.literal('')),
 });
 
-export const testResultSchema = z.object({
+export const bulkExamSchema = scheduleTestSchema.extend({
+  ids: z.array(objectId).min(1).max(50),
+  examDate: dateString,
+  preview: z.boolean().default(true),
+  interval: z.number().int().min(1).max(180).optional(),
+});
+export const changeExamSchema = z.object({
+  revision: z.number().int().nonnegative(),
+  action: z.enum(['cancel', 'move']),
+  examDate: dateString.optional(),
+  time: scheduleTestSchema.shape.time,
+});
+const count = z.number().int().min(0).max(9999);
+const categories = ['hifz', 'tajweed', 'talaffuz', 'luqma', 'hesitation'];
+const portion = z.object({
+  surah: z.string().trim().max(80).optional(),
+  from: z.number().int().min(1).max(9999).optional(),
+  to: z.number().int().min(1).max(9999).optional(),
+  page: z.string().trim().max(100).optional(),
+  category: z.enum(categories).optional(),
+  instruction: z.string().trim().max(300).optional(),
+}).strict();
+const details = {
+  counts: z.object(Object.fromEntries(categories.map(key => [key, count]))).strict().optional(),
+  durationMs: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  quickRemarks: z.array(z.enum(['excellent','veryGood','good','review','tajweed','talaffuz','fluency','hesitation','weak','repeat','prepare'])).max(11).optional(),
+  retestReason: z.string().trim().max(300).optional(),
+  suggestedDate: dateString.optional(),
+  revision: z.number().int().nonnegative().optional(),
+};
+const resultFields = z.object({
+  ...details,
   totalMarks: z.number().min(1).max(1000),
   obtainedMarks: z.number().min(0),
   mistakes: z.string().trim().max(1000).optional().or(z.literal('')),
@@ -169,7 +209,23 @@ export const testResultSchema = z.object({
   result: z.enum(['pass', 'fail']),
   remarks: z.string().trim().max(1000).optional().or(z.literal('')),
   nextRecommendation: z.string().trim().max(500).optional().or(z.literal('')),
-}).refine((data) => data.obtainedMarks <= data.totalMarks, {
+});
+export const draftSchema = patchFields(resultFields).extend({
+  totalMarks: z.number().min(0).max(1000).optional(),
+  startedAt: z.number().int().nonnegative().optional(),
+  weakPortions: z.array(portion).max(12).optional(),
+}).strict();
+export const saveDraftSchema = z.object({
+  revision: z.number().int().nonnegative(),
+  data: draftSchema.nullable(),
+}).strict();
+export const testResultSchema = resultFields.extend({
+  submissionId: z.string().uuid().optional(),
+  weakPortions: z.array(portion.refine(p => (!p.to || (p.from && p.to >= p.from))
+    && (!p.from || p.surah || p.page)
+    && Boolean(p.surah || p.page || p.instruction || p.category))).max(12).optional(),
+}).refine(data => !data.suggestedDate || data.result === 'fail')
+  .refine((data) => data.obtainedMarks <= data.totalMarks, {
   message: 'Obtained marks cannot exceed total marks',
   path: ['obtainedMarks'],
 });
@@ -257,7 +313,7 @@ export const academicYearSchema = z
     path: ['endDate'],
   });
 
-export const academicYearUpdateSchema = academicYearSchema.innerType().partial();
+export const academicYearUpdateSchema = patchFields(academicYearSchema);
 
 const timetableEntryBase = z.object({
   class: objectId,
@@ -277,7 +333,7 @@ export const timetableEntrySchema = timetableEntryBase.refine(
   (data) => data.startTime < data.endTime,
   { message: 'End time must be after start time', path: ['endTime'] },
 );
-export const timetableEntryUpdateSchema = timetableEntryBase.partial();
+export const timetableEntryUpdateSchema = patchFields(timetableEntryBase);
 
 const attendancePolicyBase = z.object({
   classId: optionalObjectId,
@@ -288,7 +344,7 @@ const attendancePolicyBase = z.object({
   trackSubmission: z.boolean().optional().default(true),
 });
 export const attendancePolicySchema = attendancePolicyBase;
-export const attendancePolicyUpdateSchema = attendancePolicyBase.partial();
+export const attendancePolicyUpdateSchema = patchFields(attendancePolicyBase);
 
 export const approvalRequestSchema = z.object({
   type: z.enum([
@@ -308,7 +364,7 @@ export const approvalRequestSchema = z.object({
   dueDate: dateString.optional(),
   sourceModel: shortText(80),
   sourceId: optionalObjectId,
-  evidence: z.record(z.unknown()).optional(),
+  evidence: z.record(z.string(), z.unknown()).optional(),
   remarks: shortText(500),
 });
 
@@ -329,7 +385,7 @@ const promotionBase = z.object({
 export const promotionPreviewSchema = promotionBase;
 export const promotionCommitSchema = promotionBase.extend({
   confirm: z.literal('CONFIRM', {
-    errorMap: () => ({ message: 'Type CONFIRM to promote students' }),
+    error: 'Type CONFIRM to promote students',
   }),
 });
 
@@ -350,7 +406,7 @@ export const calendarEventSchema = calendarEventBase.refine(
   (data) => new Date(data.startDate) <= new Date(data.endDate),
   { message: 'End date cannot be before start date', path: ['endDate'] },
 );
-export const calendarEventUpdateSchema = calendarEventBase.partial();
+export const calendarEventUpdateSchema = patchFields(calendarEventBase);
 
 export const conversationStartSchema = z.object({
   student: objectId,
@@ -388,7 +444,7 @@ export const certificateSchema = z.object({
   signatoryName: nonEmptyText(120),
   signatoryTitle: nonEmptyText(120),
   approvalRequest: optionalObjectId,
-  evidence: z.record(z.unknown()).optional(),
+  evidence: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const backupReasonSchema = z.object({
@@ -397,7 +453,7 @@ export const backupReasonSchema = z.object({
 
 export const restoreSchema = z.object({
   confirmation: z.literal('RESTORE', {
-    errorMap: () => ({ message: 'Type RESTORE to confirm the restore' }),
+    error: 'Type RESTORE to confirm the restore',
   }),
   reason: z.string().trim().min(5).max(500),
 });
@@ -416,7 +472,7 @@ export const importFileSchema = z.object({
 export const importCommitSchema = z.object({
   batchId: objectId,
   confirm: z.literal('IMPORT', {
-    errorMap: () => ({ message: 'Type IMPORT to confirm the import' }),
+    error: 'Type IMPORT to confirm the import',
   }),
 });
 
@@ -438,7 +494,7 @@ export const onlineSessionSchema = onlineSessionBase.refine(
   { message: 'Session end must be after start', path: ['endsAt'] },
 );
 
-export const onlineSessionUpdateSchema = onlineSessionBase.partial();
+export const onlineSessionUpdateSchema = patchFields(onlineSessionBase);
 
 export const onlineSessionRescheduleSchema = z
   .object({

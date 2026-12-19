@@ -4,25 +4,24 @@ import { Student } from '../models/Student.js';
 import { Teacher } from '../models/Teacher.js';
 import { Class } from '../models/Class.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { badRequest, conflict, forbidden, notFound } from '../utils/apiError.js';
-import {
-  getPagination,
-  paginationMeta,
-  sendSuccess,
-  buildDateFilter,
-  parseDate,
-} from '../utils/http.js';
-import {
-  getAccessibleStudent,
-  scopedStudentFilter,
-  teacherProfileForUser,
-} from '../utils/scope.js';
+import { conflict, forbidden, notFound } from '../utils/apiError.js';
+import { getPagination, paginationMeta, sendSuccess, buildDateFilter, parseDate } from '../utils/http.js';
+import { getAccessibleStudent, scopedStudentFilter, teacherProfileForUser } from '../utils/scope.js';
 import { recordAudit } from '../services/audit.service.js';
+import { notifyAdmins } from '../services/notification.service.js';
+import { env } from '../config/env.js';
 import {
-  notifyAdmins,
-  notifyParentsOfStudent,
-  notifyUsers,
-} from '../services/notification.service.js';
+  atomic,
+  completionFor,
+  eligible,
+  notifyExaminer,
+  publish,
+  same,
+  schedule,
+  slotFields,
+  syncProgress,
+  version,
+} from '../services/para.service.js';
 
 async function snapshotFor(student) {
   const classDoc = student.currentClass
@@ -52,13 +51,18 @@ export const createCompletion = asyncHandler(async (req, res) => {
   await notifyAdmins({
     type: 'para_test_scheduled',
     title: 'Para completion awaiting examination',
-    message: `${student.firstName} ${student.lastName} completed Para ${completion.paraNumber}. Assign an examiner.`,
+    message: 'Review pending assignments in the Para Test Center.',
     student: student._id,
     relatedId: completion._id,
     relatedModel: 'ParaCompletion',
-    link: `/admin/para/${completion._id}`,
+    link: '/admin/para',
   });
-  await recordAudit({ req, action: 'PARA_COMPLETION_RECORDED', resourceType: 'ParaCompletion', resourceId: completion._id });
+  await recordAudit({
+    req,
+    action: 'PARA_COMPLETION_RECORDED',
+    resourceType: 'ParaCompletion',
+    resourceId: completion._id,
+  });
   return sendSuccess(res, completion, 201);
 });
 
@@ -91,7 +95,10 @@ export const getCompletion = asyncHandler(async (req, res) => {
     .lean();
   if (!item) throw notFound('Para completion not found');
   await getAccessibleStudent(req, item.student._id);
-  const tests = await ParaTest.find({ paraCompletion: item._id }).populate('examiner', 'name').sort({ attemptNumber: 1 }).lean();
+  const tests = await ParaTest.find({ paraCompletion: item._id })
+    .populate('examiner', 'name')
+    .sort({ attemptNumber: 1 })
+    .lean();
   return sendSuccess(res, { ...item, tests });
 });
 
@@ -102,54 +109,6 @@ export const studentCompletions = asyncHandler(async (req, res) => {
     .sort({ paraNumber: 1 })
     .lean();
   return sendSuccess(res, items);
-});
-
-// Assigns an examiner (must be an authorised examiner) and creates a test attempt.
-export const scheduleTest = asyncHandler(async (req, res) => {
-  const completion = await ParaCompletion.findById(req.params.id);
-  if (!completion) throw notFound('Para completion not found');
-  await getAccessibleStudent(req, completion.student);
-
-  const examiner = await Teacher.findById(req.body.examiner);
-  if (!examiner || !examiner.isActive || !examiner.isExaminer) {
-    throw badRequest('Selected examiner is not authorised to conduct para tests');
-  }
-  const attemptNumber = (await ParaTest.countDocuments({ paraCompletion: completion._id })) + 1;
-  const test = await ParaTest.create({
-    paraCompletion: completion._id,
-    student: completion.student,
-    paraNumber: completion.paraNumber,
-    examiner: examiner._id,
-    scheduledBy: req.user._id,
-    examDate: parseDate(req.body.examDate) || new Date(),
-    attemptNumber,
-    status: 'scheduled',
-  });
-  completion.status = 'scheduled';
-  completion.latestTest = test._id;
-  await completion.save();
-
-  if (examiner.user) {
-    await notifyUsers({
-      recipients: [examiner.user],
-      role: 'teacher',
-      type: 'para_test_scheduled',
-      title: 'Para examination assigned',
-      message: `You have been assigned as examiner for Para ${completion.paraNumber} (attempt ${attemptNumber}).`,
-      student: completion.student,
-      relatedId: test._id,
-      relatedModel: 'ParaTest',
-      link: `/teacher/para-tests/${test._id}`,
-    });
-  }
-  await recordAudit({
-    req,
-    action: 'PARA_TEST_SCHEDULED',
-    resourceType: 'ParaTest',
-    resourceId: test._id,
-    details: { examiner: examiner._id, attemptNumber },
-  });
-  return sendSuccess(res, test, 201);
 });
 
 export const listTests = asyncHandler(async (req, res) => {
@@ -194,62 +153,283 @@ export const studentTests = asyncHandler(async (req, res) => {
   return sendSuccess(res, tests);
 });
 
-export const submitResult = asyncHandler(async (req, res) => {
-  const test = await ParaTest.findById(req.params.id);
+// The center includes explicitly assigned exams even outside the teacher's
+// roster. This does not grant access to other exams or to the student profile.
+const studentFields = 'firstName lastName admissionNumber assignedTeacher currentClass photoUrl';
+const populateStudent = {
+  path: 'student',
+  select: studentFields,
+  populate: [
+    { path: 'assignedTeacher', select: 'name' },
+    { path: 'currentClass', select: 'name academicYear' },
+  ],
+};
+
+export const center = asyncHandler(async (req, res) => {
+  const { page, skip, limit } = getPagination(req.query);
+  const teacher =
+    req.user.role === 'teacher'
+      ? await Teacher.findOne({ user: req.user._id, isActive: true, isExaminer: true }).select('_id').lean()
+      : null;
+  const roster = await scopedStudentFilter(req);
+  const filter = teacher ? { $or: [roster, { examiner: teacher._id }] } : roster;
+  const [tests, completions, students, examiners] = await Promise.all([
+    ParaTest.find(filter)
+      .select(
+        'student examiner paraNumber examDate time status attemptNumber paraCompletion publishedAt result revision totalMarks obtainedMarks suggestedDate className' +
+          (req.query.details === 'yes'
+            ? ' counts durationMs performanceRating weakPortions remarks quickRemarks nextRecommendation retestReason mistakes'
+            : ''),
+      )
+      .populate(populateStudent)
+      .populate('examiner', 'name')
+      .sort({ _id: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    ParaCompletion.find(roster)
+      .select('student paraNumber recordedBy className status latestTest completionDate')
+      .populate('recordedBy', 'name')
+      .sort({ _id: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Student.find({ _id: roster.student })
+      .select(studentFields + ' isActive')
+      .populate('assignedTeacher', 'name')
+      .populate('currentClass', 'name academicYear')
+      .sort({ _id: 1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    req.user.role === 'admin'
+      ? Teacher.find({ isActive: true, isExaminer: true, user: { $ne: null } })
+          .select('name')
+          .sort({ _id: 1 })
+          .skip(skip)
+          .limit(limit)
+          .lean()
+      : [],
+  ]);
+  const myDrafts = teacher
+    ? await ParaTest.distinct('_id', {
+        _id: { $in: tests.map((t) => t._id) },
+        examiner: teacher._id,
+        status: 'scheduled',
+        'draft.owner': req.user._id,
+      })
+    : [];
+  const ids = new Set(myDrafts.map(String));
+  return sendSuccess(res, {
+    tests: tests.filter((t) => t.student).map((t) => ({ ...t, hasDraft: ids.has(String(t._id)) })),
+    students,
+    examiners,
+    completions,
+    examinerId: teacher?._id,
+    school: { name: env.branding?.name, logo: env.branding?.logoUrl },
+    more: [tests, completions, students, examiners].some((list) => list.length === limit),
+    page,
+  });
+});
+
+async function assigned(req, allowCompleted = false) {
+  const teacher = await Teacher.findOne({ user: req.user._id, isActive: true, isExaminer: true }).lean();
+  if (!teacher) throw forbidden('Only the assigned examiner can mark this test');
+  const test = await ParaTest.findById(req.params.id).select('+draft +submissionId').lean();
   if (!test) throw notFound('Para test not found');
-  if (test.status !== 'scheduled') throw conflict('This test result has already been submitted');
+  if (!same(test.examiner, teacher._id)) throw forbidden('Only the assigned examiner can mark this test');
+  if (test.status !== 'scheduled' && !allowCompleted) throw conflict('Test closed');
+  if (test.draft && !same(test.draft.owner, req.user._id)) throw forbidden('Draft owner changed');
+  if (
+    test.status === 'scheduled' &&
+    !(await ParaCompletion.exists({
+      _id: test.paraCompletion,
+      latestTest: test._id,
+      student: test.student,
+      paraNumber: test.paraNumber,
+      status: 'scheduled',
+    }))
+  )
+    throw conflict('Assignment changed');
+  return test;
+}
 
-  const teacher = await teacherProfileForUser(req.user._id);
-  if (!teacher || String(teacher._id) !== String(test.examiner)) {
-    throw forbidden('Only the assigned examiner can submit this result');
+export const workspace = asyncHandler(async (req, res) => {
+  const test = await assigned(req);
+  const student = await Student.findById(test.student)
+    .select(studentFields)
+    .populate('assignedTeacher', 'name')
+    .populate('currentClass', 'name academicYear')
+    .lean();
+  if (!student) throw notFound('Student not found');
+  const [history, passed] = await Promise.all([
+    ParaTest.find({ paraCompletion: test.paraCompletion, status: 'completed' })
+      .populate('examiner', 'name')
+      .sort({ attemptNumber: -1 })
+      .lean(),
+    ParaTest.distinct('paraNumber', { student: test.student, status: 'completed', result: 'pass' }),
+  ]);
+  return sendSuccess(res, {
+    student,
+    history,
+    passed: passed.length,
+    draft: test.draft?.data || null,
+    revision: test.revision || 0,
+    examDate: test.examDate,
+    time: test.time,
+  });
+});
+
+export const saveDraft = asyncHandler(async (req, res) => {
+  const test = await assigned(req);
+  const { revision, data } = req.body;
+  const change = data ? { $set: { draft: { owner: req.user._id, data } } } : { $unset: { draft: 1 } };
+  const saved = await ParaTest.findOneAndUpdate(
+    { _id: test._id, examiner: test.examiner, status: 'scheduled', ...version(revision) },
+    { ...change, $inc: { revision: 1 } },
+    { new: true },
+  )
+    .select('revision')
+    .lean();
+  if (!saved) throw conflict('A newer draft exists');
+  return sendSuccess(res, saved);
+});
+
+export const scheduleTest = asyncHandler(async (req, res) => {
+  const completion = await completionFor(req.params.id);
+  const examiner = await eligible(req.body.examiner);
+  const test = await schedule(
+    req,
+    completion,
+    examiner,
+    slotFields(examiner._id, completion.student, req.body.examDate, req.body.time),
+  );
+  return sendSuccess(res, test, 201);
+});
+
+export const bulkSchedule = asyncHandler(async (req, res) => {
+  const { ids, examDate, time, interval, preview } = req.body;
+  const examiner = await eligible(req.body.examiner);
+  const start = new Date(examDate);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(start.getTime() + 86400000);
+  const workload = await ParaTest.countDocuments({
+    examiner: examiner._id,
+    status: 'scheduled',
+    examDate: { $gte: start, $lt: end },
+  });
+  const rows = [];
+  const occupied = new Set();
+  for (const [index, id] of ids.entries()) {
+    try {
+      const completion = await completionFor(id);
+      const fields = slotFields(examiner._id, completion.student, examDate, time, (interval || 0) * index);
+      const duplicate =
+        ids.indexOf(id) !== index || (await ParaTest.exists({ paraCompletion: id, status: 'scheduled' }));
+      const busy =
+        fields.slot &&
+        (occupied.has(fields.slot) ||
+          (await ParaTest.exists({
+            $or: [{ slot: fields.slot }, { studentSlot: fields.studentSlot }],
+          })));
+      const state = duplicate ? 'duplicate' : busy ? 'busy' : preview ? 'eligible' : 'saved';
+      if (!duplicate && !busy) {
+        if (!preview) await schedule(req, completion, examiner, fields);
+        occupied.add(fields.slot);
+      }
+      rows.push({ id, state, time: fields.time });
+    } catch (error) {
+      rows.push({ id, state: error.code === 11000 || error.statusCode === 409 ? 'duplicate' : 'failed' });
+    }
   }
-  if (req.body.obtainedMarks > req.body.totalMarks) throw badRequest('Obtained marks exceed total marks');
+  return sendSuccess(res, { rows, workload, preview });
+});
 
-  test.totalMarks = req.body.totalMarks;
-  test.obtainedMarks = req.body.obtainedMarks;
-  test.mistakes = req.body.mistakes;
-  test.performanceRating = req.body.performanceRating;
-  test.result = req.body.result;
-  test.remarks = req.body.remarks;
-  test.nextRecommendation = req.body.nextRecommendation;
-  test.status = 'completed';
-  test.publishedAt = new Date();
-  await test.save();
-
-  const completion = await ParaCompletion.findById(test.paraCompletion);
-  completion.status = test.result === 'pass' ? 'passed' : 'failed';
-  completion.latestTest = test._id;
-  await completion.save();
-
-  const student = await Student.findById(test.student).select('firstName lastName').lean();
-  const name = student ? `${student.firstName} ${student.lastName}` : 'A student';
-  const message = `Para ${test.paraNumber} examination result for ${name}: ${test.result.toUpperCase()} (${test.obtainedMarks}/${test.totalMarks}).`;
-
-  await notifyAdmins({
-    type: 'para_test_published',
-    title: 'Para test result published',
-    message,
-    student: test.student,
-    relatedId: test._id,
-    relatedModel: 'ParaTest',
-    link: `/admin/para-tests/${test._id}`,
+export const changeSchedule = asyncHandler(async (req, res) => {
+  const { revision, action, examDate, time } = req.body;
+  const original = await ParaTest.findById(req.params.id).select('+draft').lean();
+  if (!original) throw notFound('Test not found');
+  if (action === 'cancel' && original.draft) throw conflict('An active draft needs review');
+  if (action === 'move' && !examDate) throw badRequest('Select a date');
+  const examiner =
+    action === 'move' ? await eligible(original.examiner) : await Teacher.findById(original.examiner).lean();
+  const changes =
+    action === 'cancel'
+      ? { $set: { status: 'cancelled' }, $unset: { slot: 1, studentSlot: 1, openFor: 1 } }
+      : {
+          $set: slotFields(original.examiner, original.student, examDate, time),
+          ...(!time && { $unset: { time: 1, slot: 1, studentSlot: 1 } }),
+        };
+  const saved = await atomic(async (session) => {
+    const test = await ParaTest.findOneAndUpdate(
+      { _id: original._id, status: 'scheduled', ...version(revision) },
+      { ...changes, $inc: { revision: 1 } },
+      { session, new: true },
+    ).lean();
+    if (!test) throw conflict('Schedule changed');
+    if (action === 'cancel') await syncProgress(test, session);
+    return test;
   });
-  await notifyParentsOfStudent(test.student, {
-    type: 'para_test_published',
-    title: 'Your child’s Para test result',
-    message,
-    student: test.student,
-    relatedId: test._id,
-    relatedModel: 'ParaTest',
-    link: `/parent/para-tests/${test._id}`,
+  await recordAudit({
+    req,
+    action: action === 'cancel' ? 'PARA_TEST_CANCELLED' : 'PARA_TEST_RESCHEDULED',
+    resourceType: 'ParaTest',
+    resourceId: saved._id,
+    details: {
+      previous: original.examDate,
+      examDate: saved.examDate,
+      previousTime: original.time,
+      time: saved.time,
+    },
   });
+  if (examiner?.user) await notifyExaminer(saved, examiner, action);
+  return sendSuccess(res, saved);
+});
 
+export const submitResult = asyncHandler(async (req, res) => {
+  const test = await assigned(req, true);
+  const { revision, submissionId, ...result } = req.body;
+  const replay = async () => {
+    if (!submissionId) throw conflict('Result already recorded');
+    const existing = await ParaTest.findOne({
+      _id: test._id,
+      examiner: test.examiner,
+      status: 'completed',
+      submissionId,
+    }).lean();
+    if (!existing) throw conflict('Test or draft changed');
+    await syncProgress(existing, null);
+    await publish(existing);
+    return sendSuccess(res, existing);
+  };
+  if (test.status !== 'scheduled') return replay();
+  if (test.draft && revision === undefined) throw conflict('Resume your saved draft first');
+  const saved = await atomic(async (session) => {
+    const current = await ParaTest.findOneAndUpdate(
+      {
+        _id: test._id,
+        examiner: test.examiner,
+        status: 'scheduled',
+        ...version(revision ?? test.revision),
+      },
+      {
+        $set: { ...result, submissionId, status: 'completed', publishedAt: new Date() },
+        $inc: { revision: 1 },
+        $unset: { draft: 1, slot: 1, studentSlot: 1, openFor: 1 },
+      },
+      { new: true, session, runValidators: true },
+    ).lean();
+    if (current) await syncProgress(current, session);
+    return current;
+  });
+  if (!saved) return replay();
   await recordAudit({
     req,
     action: 'PARA_TEST_RESULT_SUBMITTED',
     resourceType: 'ParaTest',
-    resourceId: test._id,
-    details: { result: test.result, obtainedMarks: test.obtainedMarks, attemptNumber: test.attemptNumber },
+    resourceId: saved._id,
+    details: { result: saved.result, obtainedMarks: saved.obtainedMarks, attemptNumber: saved.attemptNumber },
   });
-  return sendSuccess(res, test);
+  await publish(saved);
+  return sendSuccess(res, saved);
 });

@@ -1,0 +1,578 @@
+/* Scoped to Para routes so the preference never changes another module. */
+.para-shell:has(.night),
+body:has(.para-shell .night) {
+  background: #102326;
+}
+.para-shell:has(.night) {
+  color-scheme: dark;
+  color: #effbf9;
+}
+.para-shell:has(.night) :is(aside, .para-shell-content > header) {
+  background: #152e32;
+  color: #effbf9;
+  border-color: #345154;
+}
+.para-shell:has(.night)
+  :is(aside, .para-shell-content > header)
+  :is([class*='text-ink-'], [class*='text-brand-'], .btn-ghost, .btn-icon, .input) {
+  color: #d7e9e7;
+}
+.para-shell:has(.night) :is(aside, .para-shell-content > header) :is([class*='bg-surface'], .input) {
+  background-color: #1b373a;
+}
+.para-shell:has(.night)
+  :is(aside, .para-shell-content > header)
+  :is(.border-line, .input, [class*='border-line']) {
+  border-color: #345154;
+}
+.para-shell:has(.night)
+  :is(aside, .para-shell-content > header)
+  :is(a:hover, button:hover, [aria-current='page'], .bg-brand-50, .bg-brand-100) {
+  background: #234c43;
+  color: #98e8c7;
+}
+.para-shell:has(.night) :is(aside, .para-shell-content > header) input::placeholder {
+  color: #abc4c5;
+}
+.para-shell .pc.night {
+  padding: 0;
+}
+.para-shell:has(.night) :is(aside, .para-shell-content > header) [class*='bg-brand-50/'] {
+  background-color: #234c43;
+  border-color: #3d6057;
+}
+.para-confirm[dir='rtl'] .pc-confirm-summary dd {
+  text-align: left;
+}
+.para-confirm[dir='rtl'] .pc-confirm-summary dd:dir(ltr) {
+  font-family: Inter, 'Segoe UI', sans-serif;
+}
+.pc-exam .pc-exam-tools .pc-jump {
+  color: var(--pc-accent);
+  padding-inline: 9px;
+}
+.pc-exam .pc-focus-toggle:focus-visible {
+  outline-offset: -3px;
+}
+@media (max-width: 370px) {
+  .pc-focus .pc-exam-tools .pc-jump {
+    padding-inline: 6px;
+  }
+  .pc-focus .pc-exam-tools .pc-focus-toggle {
+    gap: 3px;
+    padding-inline: 6px;
+  }
+}
+[dir='rtl'] .para-shell :is(aside, .para-shell-content > header) :is(a, p, .truncate, button) {
+  line-height: 2.15;
+  letter-spacing: normal;
+}
+[dir='rtl'] .para-shell aside .truncate {
+  padding-block: 3px;
+}
+[dir='rtl'] .pc :is(button, summary, small, label) {
+  line-height: 2;
+}
+[dir='rtl'] .pc bdi:dir(ltr),
+[dir='rtl'] .pc [dir='ltr'] {
+  font-family: Inter, 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+@media (min-width: 1024px) {
+  [dir='rtl'] .para-shell > aside {
+    transform: none;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+  }
+}
+.pc-student .pc-who b {
+  font-size: 1rem;
+}
+.pc-student .pc-who small {
+  margin-block-start: 3px;
+}
+.pc-student .pc-end .pc-primary {
+  min-height: 46px;
+  box-shadow: 0 3px 6px #08634f1a;
+}
+.pc-student .pc-tag {
+  font-weight: 700;
+}
+.pc .pc-empty {
+  border: 1px dashed var(--pc-line);
+  border-radius: 16px;
+  margin-top: 12px;
+  background: var(--pc-bg);
+}
+.pc-loading {
+  border-radius: 12px;
+  background: var(--pc-tint);
+  color: var(--pc-accent);
+}
+.pc-filters input[type='search']:focus {
+  border-color: var(--pc-accent);
+}
+.pc .pc-cards .pc-card {
+  border-radius: 16px;
+}
+.pc-cards .pc-icon {
+  flex-shrink: 0;
+}
+.pc .pc-sync {
+  gap: 5px;
+  padding: 5px 9px;
+  animation: pc-in var(--pc-ease);
+}
+.pc .pc-sync.saving svg {
+  animation: pc-draft 0.9s ease-in-out infinite alternate;
+}
+.pc .pc-success svg {
+  animation: pc-check 0.34s ease-out;
+}
+.pc .pc-exam.pc-enter {
+  animation-name: pc-next-in;
+}
+.pc progress {
+  transform-origin: left;
+  animation: pc-grow 0.42s ease-out;
+}
+[dir='rtl'] .pc progress {
+  transform-origin: right;
+}
+.pc progress::-webkit-progress-value {
+  transition: width 0.32s ease-out;
+}
+.pc .pc-student {
+  animation: pc-in var(--pc-ease);
+}
+.pc .pc-chip {
+  transition:
+    background var(--pc-ease),
+    border-color var(--pc-ease),
+    transform 0.14s;
+}
+.pc button:active:not(:disabled) {
+  transition-duration: 70ms;
+}
+.pc {
+  --pc-offset: 12px;
+}
+[dir='rtl'] .pc {
+  --pc-offset: -12px;
+}
+@keyframes pc-next-in {
+  from {
+    opacity: 0.2;
+    transform: translateX(var(--pc-offset));
+  }
+}
+@keyframes pc-check {
+  0% {
+    opacity: 0.1;
+    transform: scale(0.6);
+  }
+  65% {
+    transform: scale(1.13);
+  }
+}
+@keyframes pc-draft {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* The footer occupies a flex row of its own, outside the scroll area. */
+.para-shell main:has(.pc-exam) {
+  padding-block: 10px;
+}
+.para-shell .pc:has(.pc-exam) {
+  height: calc(100dvh - 93px);
+  min-height: 0;
+  gap: 7px;
+}
+.para-shell .pc-exam {
+  gap: 6px;
+}
+.pc-exam .pc-scroll {
+  min-height: 0;
+  padding: 2px 3px 24px;
+  scroll-padding-block: 8px 24px;
+  gap: 10px;
+}
+.pc-exam .pc-actions {
+  padding: 9px;
+  padding-block-end: max(9px, env(safe-area-inset-bottom));
+  box-shadow: 0 -4px 16px #102d3110;
+}
+.pc-exam .pc-person {
+  padding: 10px 14px 4px;
+}
+.pc-identity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pc-identity h2 {
+  display: flex;
+  gap: 4px 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  line-height: 1.4;
+}
+.pc-identity .pc-tag {
+  font-size: 0.84rem;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.pc-identity .pc-timer {
+  flex: none;
+  gap: 4px;
+}
+.pc-timer b {
+  font-size: 1.07rem;
+  min-width: 3.1em;
+  text-align: center;
+}
+.pc-timer button,
+.pc-exam .pc-mute {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.pc-timer button:first-of-type {
+  color: var(--pc-accent);
+  background: var(--pc-tint);
+  border-color: transparent;
+}
+.pc-subline .pc-link {
+  color: var(--pc-accent);
+  padding: 0 5px;
+  min-height: 36px;
+}
+.pc-subline button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.pc-person #pc-info > div {
+  border-top: 1px solid var(--pc-line);
+  padding-block: 10px;
+}
+.pc-exam-tools .pc-focus-toggle {
+  border-color: var(--pc-line);
+  color: var(--pc-accent);
+}
+.pc-exam .pc-position {
+  margin-inline-end: auto;
+}
+.pc-exam .pc-sync {
+  max-width: 100%;
+}
+.pc-exam .pc-marking {
+  padding-block: 12px 6px;
+}
+.pc-exam .pc-counter output {
+  font-variant-numeric: tabular-nums;
+}
+.pc-exam .pc-counter button {
+  border-radius: 13px;
+}
+.pc-exam .pc-counter button:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.pc-exam .pc-choice[aria-pressed='true']:last-child {
+  background: var(--pc-alert);
+  color: var(--pc-warn);
+  border-color: var(--pc-warn);
+}
+.pc-exam .pc-actions [disabled] {
+  cursor: wait;
+}
+.pc-exam .pc-actions .pc-primary[disabled] {
+  opacity: 0.75;
+}
+.pc:has(.pc-exam) > .pc-success {
+  position: static;
+  inset: auto;
+  align-self: center;
+  padding: 3px 10px;
+  gap: 6px;
+}
+.pc:has(.pc-exam) > .pc-top {
+  flex-wrap: nowrap;
+}
+.pc:has(.pc-exam) > .pc-top .pc-row:last-child {
+  flex-basis: auto;
+}
+.pc:has(.pc-exam) > .pc-top .pc-row:last-child button {
+  padding-inline: 9px;
+}
+.para-shell:has(.pc-focus) > aside,
+.para-shell:has(.pc-focus) .para-shell-content > header,
+.pc-focus > .pc-top,
+.pc-focus .pc-leave,
+.pc-focus .pc-position {
+  display: none;
+}
+.para-shell:has(.pc-focus) .para-shell-content {
+  padding-inline: 0;
+}
+.para-shell:has(.pc-focus) main {
+  max-width: 1140px;
+}
+.para-shell .pc.pc-focus:has(.pc-exam) {
+  height: calc(100dvh - 20px);
+}
+.pc-focus .pc-exam-tools .pc-focus-toggle {
+  order: -1;
+  margin-inline-end: auto;
+}
+.pc-focus .pc-exam .pc-scroll {
+  padding-block-end: 30px;
+}
+@media (min-width: 921px) and (max-width: 1150px) {
+  .pc:not(.pc-focus) .pc-exam-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .para-shell:has(.pc-exam) .para-shell-content > header > div {
+    height: 52px;
+  }
+  .para-shell main:has(.pc-exam) {
+    padding: 6px 10px;
+  }
+  .para-shell .pc:has(.pc-exam) {
+    height: calc(100dvh - 65px);
+    gap: 4px;
+  }
+  .para-shell .pc.pc-focus:has(.pc-exam) {
+    height: calc(100dvh - 12px);
+  }
+  .pc-exam .pc-actions {
+    padding: 6px;
+    padding-block-end: max(6px, env(safe-area-inset-bottom));
+  }
+  .pc-exam-tools .pc-leave {
+    width: 44px;
+    padding: 0;
+  }
+  .pc-exam-tools .pc-leave span,
+  .pc-exam-tools .pc-position {
+    display: none;
+  }
+  .pc-exam-tools .pc-focus-toggle {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .pc-exam-tools .pc-sync {
+    margin-inline-start: auto;
+    font-size: 0.75rem;
+  }
+  .pc-exam .pc-sync:is(.fresh, .synced, .dirty, .saving) {
+    padding-inline: 5px;
+  }
+  .pc-exam .pc-person {
+    padding: 7px 9px 1px;
+    border-radius: 14px;
+  }
+  .pc-exam .pc-identity h2 {
+    font-size: 1rem;
+    gap: 4px 8px;
+  }
+  .pc-exam .pc-person .pc-tag {
+    padding: 2px 7px;
+    font-size: 0.78rem;
+  }
+  .pc-exam .pc-timer {
+    gap: 3px;
+  }
+  .pc-exam .pc-timer b {
+    font-size: 0.98rem;
+  }
+  .pc-exam .pc-stack {
+    gap: 8px;
+  }
+  .pc-exam .pc-marking {
+    padding: 7px 10px 3px;
+    border-radius: 14px;
+  }
+  .pc-exam .pc-marking > .pc-between > .pc-row {
+    gap: 5px;
+  }
+  .pc-exam .pc-marking > .pc-between button {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .pc-exam .pc-counter {
+    padding-block: 3px;
+  }
+  .pc-exam .pc-counter button {
+    width: 46px;
+    height: 46px;
+  }
+  .pc-exam .pc-counter output {
+    min-width: 44px;
+  }
+  .pc-exam .pc-counter b {
+    gap: 6px;
+  }
+  .pc-exam .pc-actions button {
+    font-size: 0.83rem;
+  }
+  .pc-exam .pc-actions button.pc-primary {
+    min-height: 48px;
+  }
+  .pc .pc-student {
+    gap: 10px;
+  }
+  .pc .pc-filters .pc-search {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 360px) {
+  .pc-exam .pc-counter button {
+    width: 44px;
+    height: 44px;
+  }
+  .pc-exam .pc-counter b svg,
+  .pc-exam .pc-sync svg,
+  .pc-exam .pc-marking > .pc-between button svg {
+    display: none;
+  }
+  .pc-exam .pc-timer b {
+    font-size: 0.9rem;
+  }
+  .pc-exam .pc-sync {
+    font-size: 0.7rem;
+  }
+  .pc .pc-mute,
+  .pc-exam-tools .pc-leave {
+    width: 40px;
+  }
+  .pc-exam .pc-actions button {
+    font-size: 0.76rem;
+  }
+  .pc-exam .pc-counter output {
+    min-width: 38px;
+  }
+}
+@media (max-height: 650px) {
+  .para-shell .pc:has(.pc-exam),
+  .para-shell .pc.pc-focus:has(.pc-exam) {
+    height: auto;
+  }
+  .pc-exam .pc-scroll {
+    overflow: visible;
+    flex: auto;
+  }
+}
+.swal2-popup.para-confirm {
+  width: min(26rem, calc(100vw - 26px));
+  padding: 22px;
+  border: 1px solid var(--pc-line);
+  box-shadow: 0 24px 80px #061f3040;
+  font-size: 0.95rem;
+}
+.para-confirm .swal2-icon {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  border: 0;
+  background: var(--pc-tint);
+  color: var(--pc-accent);
+}
+.para-confirm .swal2-icon svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+.para-confirm .swal2-title {
+  font-size: 1.22rem;
+  line-height: 1.4;
+  padding: 12px 0;
+  color: var(--pc-ink);
+}
+.para-confirm .swal2-html-container {
+  padding: 0;
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--pc-muted);
+}
+.para-confirm .swal2-html-container p:empty {
+  display: none;
+}
+.para-confirm .pc-confirm-summary {
+  background: var(--pc-bg);
+  border-radius: 13px;
+  display: grid;
+  grid-template-columns: minmax(0, auto) 1fr;
+  text-align: start;
+  gap: 8px 14px;
+  padding: 15px;
+}
+.pc-confirm-summary dd {
+  text-align: end;
+  font-weight: 650;
+  color: var(--pc-ink);
+  margin: 0;
+  unicode-bidi: isolate;
+}
+.pc-confirm-summary dd:last-child {
+  color: var(--pc-accent);
+}
+.para-confirm .swal2-actions {
+  gap: 8px;
+  width: 100%;
+  margin: 18px 0 0;
+}
+.para-confirm button.swal2-styled {
+  border-radius: 11px;
+  flex: 1;
+  min-height: 46px;
+  margin: 0;
+  padding: 9px 6px;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.para-confirm button.swal2-cancel {
+  background: var(--pc-bg) !important;
+  color: var(--pc-ink);
+  border: 1px solid var(--pc-line);
+}
+.para-confirm[dir='rtl'] :is(.swal2-title, .swal2-html-container, button) {
+  line-height: 2.1;
+}
+.para-confirm.pc-dialog-in {
+  animation: pc-dialog-in 0.22s ease-out;
+}
+.para-confirm.pc-dialog-out {
+  animation: pc-dialog-out 0.14s ease-in;
+}
+@keyframes pc-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.975);
+  }
+}
+@keyframes pc-dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .para-shell *,
+  .para-confirm,
+  .para-confirm * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -12,7 +12,7 @@ import Classes from './pages/Classes.jsx';
 import Attendance from './pages/Attendance.jsx';
 import DailyReports from './pages/DailyReports.jsx';
 import Permissions from './pages/Permissions.jsx';
-import ParaExams from './pages/ParaExams.jsx';
+import { lazy, Suspense } from 'react';
 import Reports from './pages/Reports.jsx';
 import Notifications from './pages/Notifications.jsx';
 import Users from './pages/Users.jsx';
@@ -31,6 +31,11 @@ import Backups from './pages/Backups.jsx';
 import OnlineClasses from './pages/OnlineClasses.jsx';
 import AbsenceFollowUp from './pages/AbsenceFollowUp.jsx';
 import { Spinner } from './components/Ui.jsx';
+
+const Center = lazy(() => import('./pages/ParaExams.jsx'));
+function ParaExams() {
+  return <Suspense fallback={<Spinner />}><Center /></Suspense>;
+}
 
 function HomeRedirect() {
   const { role, user, isAuthenticated, loading } = useAuth();

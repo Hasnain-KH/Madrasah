@@ -21,9 +21,8 @@ auditLogSchema.index({ createdAt: -1 });
 
 // Append-only by design: no API or service may rewrite or erase audit history.
 // Test cleanup uses the native driver, which bypasses Mongoose middleware.
-auditLogSchema.pre('save', function preventEdit(next) {
-  if (!this.isNew) return next(new Error('Audit logs are immutable'));
-  return next();
+auditLogSchema.pre('save', function preventEdit() {
+  if (!this.isNew) throw new Error('Audit logs are immutable');
 });
 
 auditLogSchema.pre(

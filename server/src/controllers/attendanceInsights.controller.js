@@ -22,19 +22,17 @@ function utcDay(value) {
 }
 
 async function policyFor(req) {
-  let policy = await AttendancePolicy.findOne({ scopeKey: 'global' }).lean();
-  if (!policy) {
-    policy = await AttendancePolicy.create({
-      scopeKey: 'global',
-      absenceThreshold: 3,
-      windowDays: 30,
-      notifyParents: true,
-      notifyAdmins: true,
-      trackSubmission: true,
-      updatedBy: req?.user?._id,
-    });
-  }
-  return policy;
+  const filter = { scopeKey: 'global' };
+  const existing = await AttendancePolicy.findOne(filter).lean();
+  if (existing) return existing;
+  // Summary, policy and repeated-absence requests may arrive together.
+  // Use the unique key and only set defaults and timestamps on insertion.
+  const now = new Date();
+  return AttendancePolicy.findOneAndUpdate(
+    filter,
+    { $setOnInsert: { updatedBy: req.user._id, createdAt: now, updatedAt: now } },
+    { upsert: true, setDefaultsOnInsert: true, timestamps: false, returnDocument: 'after' },
+  ).lean();
 }
 
 async function scopedStudents(req, classId) {
@@ -67,7 +65,7 @@ export const updatePolicy = asyncHandler(async (req, res) => {
   const policy = await AttendancePolicy.findOneAndUpdate(
     { scopeKey: 'global' },
     { $set: { ...req.body, updatedBy: req.user._id } },
-    { new: true, runValidators: true },
+    { returnDocument: 'after', runValidators: true },
   ).lean();
   await recordAudit({
     req,

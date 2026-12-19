@@ -37,6 +37,7 @@ function notificationSchemaFactory() {
       student: { type: mongoose.Schema.Types.ObjectId, ref: 'Student' },
       relatedId: { type: mongoose.Schema.Types.ObjectId },
       relatedModel: { type: String },
+      eventKey: { type:String, select:false },
       link: { type: String, trim: true, maxlength: 300 },
       isRead: { type: Boolean, default: false },
       readAt: { type: Date },
@@ -52,11 +53,13 @@ function notificationSchemaFactory() {
 }
 
 const notificationSchema = notificationSchemaFactory();
+notificationSchema.index({ eventKey:1, recipient:1 }, {unique:true, partialFilterExpression:{eventKey:{$type:'string'}}});
 notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 });
 notificationSchema.index({ student: 1, relatedId: 1 });
 export const Notification = mongoose.model('Notification', notificationSchema);
 
 const parentNotificationSchema = notificationSchemaFactory();
+parentNotificationSchema.index({ eventKey:1, recipient:1 }, {unique:true, partialFilterExpression:{eventKey:{$type:'string'}}});
 parentNotificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 });
 parentNotificationSchema.index({ student: 1, relatedId: 1 });
 export const ParentNotification = mongoose.model('ParentNotification', parentNotificationSchema);

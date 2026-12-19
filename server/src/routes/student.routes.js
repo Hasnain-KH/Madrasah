@@ -4,6 +4,7 @@ import { protect, authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import {
   studentSchema,
+  patchFields,
   transferSchema,
   idParamSchema,
 } from '../utils/validators.js';
@@ -16,7 +17,7 @@ router.post('/', authorize('admin'), validate(studentSchema), controller.createS
 router.get('/:id/history', validate(idParamSchema, 'params'), controller.studentHistory);
 router.get('/:id', validate(idParamSchema, 'params'), controller.getStudent);
 router.patch('/:id/transfer', authorize('admin'), validate(transferSchema), controller.transferStudent);
-router.patch('/:id', authorize('admin'), validate(studentSchema.partial()), controller.updateStudent);
+router.patch('/:id', authorize('admin'), validate(patchFields(studentSchema)), controller.updateStudent);
 router.delete('/:id', authorize('admin'), validate(idParamSchema, 'params'), controller.deactivateStudent);
 
 export default router;

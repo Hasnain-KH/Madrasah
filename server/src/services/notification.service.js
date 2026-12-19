@@ -9,7 +9,7 @@ import { Notification, ParentNotification } from '../models/Notification.js';
  * created here; if an external provider is added later, it must be configured
  * and verified separately before delivery is claimed.
  */
-export async function notifyUsers({ recipients = [], role, type, title, message, student, relatedId, relatedModel, link }) {
+export async function notifyUsers({ recipients = [], role, type, title, message, student, relatedId, relatedModel, link, eventKey }) {
   const uniqueRecipients = [...new Set(recipients.filter(Boolean).map(String))];
   if (!uniqueRecipients.length) return [];
 
@@ -27,6 +27,19 @@ export async function notifyUsers({ recipients = [], role, type, title, message,
   }));
 
   try {
+    if (eventKey) {
+      const active = await User.distinct('_id',{ _id:{$in:uniqueRecipients}, isActive:true, role });
+      const valid = new Set(active.map(String));
+      const operations = docs.filter(doc=>valid.has(doc.recipient)).map(doc=>({
+        updateOne:{
+          filter:{eventKey,recipient:doc.recipient},
+          update:{$setOnInsert:{...doc,eventKey,isRead:false,createdAt:new Date(),updatedAt:new Date()}},
+          upsert:true, timestamps:false,
+        },
+      }));
+      if (operations.length) await Model.bulkWrite(operations,{ordered:false});
+      return [];
+    }
     return await Model.insertMany(docs, { ordered: false });
   } catch (error) {
     if (process.env.NODE_ENV !== 'test') {

@@ -5,6 +5,7 @@ import { validate } from '../middleware/validate.js';
 import {
   createTeacherSchema,
   teacherSchema,
+  patchFields,
   idParamSchema,
 } from '../utils/validators.js';
 
@@ -15,7 +16,7 @@ router.get('/', authorize('admin', 'teacher'), controller.listTeachers);
 router.post('/', authorize('admin'), validate(createTeacherSchema), controller.createTeacher);
 router.get('/:id/students', authorize('admin', 'teacher'), validate(idParamSchema, 'params'), controller.teacherStudents);
 router.get('/:id', authorize('admin', 'teacher'), validate(idParamSchema, 'params'), controller.getTeacher);
-router.patch('/:id', authorize('admin'), validate(teacherSchema.partial()), controller.updateTeacher);
+router.patch('/:id', authorize('admin'), validate(patchFields(teacherSchema)), controller.updateTeacher);
 router.delete('/:id', authorize('admin'), validate(idParamSchema, 'params'), controller.deactivateTeacher);
 
 export default router;
